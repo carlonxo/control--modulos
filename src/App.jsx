@@ -217,6 +217,7 @@ import {
   obtenerFechaRevisionGarantiaProtocolo,
   sincronizarDatosModuloEnProtocolo,
 } from './utils/protocolo'
+import { claveBorradorProtocolo } from './utils/borradorProtocolo'
 import {
   actualizarFilaValeBodegaLista,
   agregarFilaValeBodegaLista,
@@ -6760,7 +6761,7 @@ async function abrirProtocoloDesdeBusqueda(item) {
   setMostrarProtocoloEntrega(true)
 }
 
-async function guardarProtocoloEntrega(protocolo) {
+async function guardarProtocoloEntrega(protocolo, alConfirmarGuardado) {
   if (!moduloSeleccionado?.id) return
 
   if (protocoloManualMensual) {
@@ -6812,6 +6813,7 @@ async function guardarProtocoloEntrega(protocolo) {
       return
     }
 
+    alConfirmarGuardado?.()
     setModuloSeleccionado({
       ...registroGuardado,
       origen: 'manual',
@@ -6868,6 +6870,7 @@ async function guardarProtocoloEntrega(protocolo) {
     return
   }
 
+  alConfirmarGuardado?.()
   const protocoloGuardado = registroGuardado.protocolo_entrega || protocoloParaGuardar
   const materialesGuardados = registroGuardado.materiales || protocoloParaGuardar.materiales || {}
 
@@ -9325,7 +9328,13 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
 
 {mostrarProtocoloEntrega && moduloSeleccionado && protocolosHabilitadosPlanta && (
   <ProtocoloEntrega
-    key={`${protocoloManualMensual ? 'manual' : protocoloDesdeHistorial ? 'historial' : 'actual'}-${moduloSeleccionado.id}-${versionProtocoloEntrega}`}
+    key={`${session.user.id}-${plantaActiva}-${protocoloManualMensual ? 'manual' : protocoloDesdeHistorial ? 'historial' : 'actual'}-${moduloSeleccionado.id}-${versionProtocoloEntrega}`}
+    claveBorrador={claveBorradorProtocolo(
+      session.user.id,
+      plantaActiva,
+      protocoloManualMensual ? 'manual' : protocoloDesdeHistorial ? 'historial' : 'actual',
+      moduloSeleccionado.id,
+    )}
     modulo={moduloSeleccionado}
     responsable={responsableProtocolo}
     datosIniciales={datosProtocoloEntrega}

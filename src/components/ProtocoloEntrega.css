@@ -4,6 +4,19 @@
 .protocolo-toolbar .protocolo-guardar { background: #2e7d32; color: white; }
 .protocolo-toolbar .protocolo-descargar { background: #1565c0; color: white; }
 .protocolo-toolbar .protocolo-imprimir { background: #6a1b9a; color: white; }
+.protocolo-borrador {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  color: #fff;
+  background: #263238;
+  border-radius: 6px;
+  font-size: 13px;
+}
 .protocolo-visor {
   flex: 1;
   min-height: 0;
@@ -86,7 +99,7 @@
   body * { visibility: hidden !important; }
   .protocolo-overlay,
   .protocolo-overlay * { visibility: visible !important; }
-  .protocolo-toolbar { display: none !important; }
+  .protocolo-toolbar, .protocolo-borrador { display: none !important; }
   .protocolo-overlay {
     position: absolute;
     inset: 0;

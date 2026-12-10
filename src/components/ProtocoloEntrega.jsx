@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { etiquetaLinea } from '../utils/lineas'
+import { cambiosBorradorProtocolo, leerBorradorProtocolo, recuperarBorradorProtocolo } from '../utils/borradorProtocolo'
 import plantillaProtocolo from '../assets/protocolo-entrega-base.png'
 import './ProtocoloEntrega.css'
 
@@ -257,13 +258,25 @@ function descargarBlob(blob, nombreArchivo) {
   URL.revokeObjectURL(url)
 }
 
-export default function ProtocoloEntrega({ modulo, responsable, datosIniciales, materiales, onGuardar, soloLectura = false, materialesSoloLectura = false, moduloEditable = false, datosModuloEditables = false, onCerrar }) {
-  const [datos, setDatos] = useState(() => ({
+export default function ProtocoloEntrega({ modulo, responsable, datosIniciales, materiales, onGuardar, soloLectura = false, materialesSoloLectura = false, moduloEditable = false, datosModuloEditables = false, claveBorrador = '', onCerrar }) {
+  const [datosBase] = useState(() => ({
     fecha: new Date().toISOString().slice(0, 10), serie: modulo?.serie || '', tipo: modulo?.tipo || '', linea: etiquetaLinea(modulo?.linea), proyecto: modulo?.proyecto || '', responsable: responsable || '', planosRevision: '', centroCosto: '', flexNaranjo: false, flexLibre: false, flexMetalico: false,
     eva: false, thhn: false, caleco: false, canalizado: '', aterrizado: '', te1: '', observCanalizado: '', observCableado: '', observaciones: '', firma: '',
     ...datosIniciales,
     detalleMateriales: crearDetalleInicial(materiales, datosIniciales?.detalleMateriales),
   }))
+  const [datos, setDatos] = useState(datosBase)
+  const datosRef = useRef(datosBase)
+  const [borrador, setBorrador] = useState(() => {
+    if (!claveBorrador || soloLectura) return null
+    try {
+      return leerBorradorProtocolo(window.localStorage, claveBorrador)
+    } catch {
+      return null
+    }
+  })
+  const [estadoBorrador, setEstadoBorrador] = useState('')
+  const [errorGuardado, setErrorGuardado] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [descargando, setDescargando] = useState(false)
   const [seleccionMaterial, setSeleccionMaterial] = useState(null)
@@ -272,15 +285,69 @@ export default function ProtocoloEntrega({ modulo, responsable, datosIniciales, 
   const toqueProtocoloRef = useRef(null)
   const puedeEditarSerieModulo = moduloEditable
   const puedeEditarDatosModulo = moduloEditable || datosModuloEditables
+
+  const persistirBorrador = (cambios) => {
+    if (!claveBorrador || soloLectura) return true
+    try {
+      if (cambios) window.localStorage.setItem(claveBorrador, JSON.stringify(cambios))
+      else window.localStorage.removeItem(claveBorrador)
+      setEstadoBorrador(cambios ? 'local' : '')
+      return true
+    } catch {
+      setEstadoBorrador('error')
+      return false
+    }
+  }
+
+  const aplicarDatos = (siguientes) => {
+    datosRef.current = siguientes
+    setDatos(siguientes)
+  }
+
+  const editarDatos = (actualizar) => {
+    if (soloLectura || borrador || guardando) return
+    const actuales = datosRef.current
+    const siguientes = actualizar(actuales)
+    if (siguientes === actuales) return
+    aplicarDatos(siguientes)
+    if (claveBorrador) persistirBorrador(cambiosBorradorProtocolo(datosBase, siguientes))
+  }
+
+  const recuperarBorrador = () => {
+    if (soloLectura || !borrador) return
+    const campos = { ...borrador.campos }
+    if (!puedeEditarSerieModulo) delete campos.serie
+    if (!puedeEditarDatosModulo) {
+      delete campos.tipo
+      delete campos.proyecto
+      delete campos.linea
+    }
+    const siguientes = recuperarBorradorProtocolo(datosBase, { ...borrador, campos }, {
+      incluirMateriales: !materialesSoloLectura,
+      itemsPermitidos: camposMateriales.map(([item]) => item),
+    })
+    aplicarDatos(siguientes)
+    setBorrador(null)
+    setEstadoBorrador('local')
+  }
+
+  const descartarBorrador = () => {
+    if (!window.confirm('¿Descartar los cambios del borrador? El protocolo guardado no se modificará.')) return
+    if (!persistirBorrador(null)) return
+    setBorrador(null)
+    setSeleccionMaterial(null)
+    aplicarDatos(datosBase)
+  }
+
   const cambiar = (campo, valor) => {
     if (soloLectura) return
-    setDatos((actual) => ({ ...actual, [campo]: valor }))
+    editarDatos((actual) => ({ ...actual, [campo]: valor }))
   }
   const alternar = (campo) => cambiar(campo, !datos[campo])
   const opcion = (campo, valor) => cambiar(campo, datos[campo] === valor ? '' : valor)
   const material = (item, tipo, valor) => {
     if (soloLectura || materialesSoloLectura) return
-    setDatos((actual) => ({ ...actual, detalleMateriales: { ...actual.detalleMateriales, [item]: { ...(actual.detalleMateriales?.[item] || {}), [tipo]: valor } } }))
+    editarDatos((actual) => ({ ...actual, detalleMateriales: { ...actual.detalleMateriales, [item]: { ...(actual.detalleMateriales?.[item] || {}), [tipo]: valor } } }))
   }
   const limpiarSeparadores = (valor) => String(valor || '').split('/').map((parte) => parte.trim()).filter(Boolean).join(' / ')
   const seleccionarParteMaterial = (evento, item, tipo) => {
@@ -326,7 +393,7 @@ export default function ProtocoloEntrega({ modulo, responsable, datosIniciales, 
 
     return limpiarSeparadores(texto.replace(textoSeleccionado, ''))
   }
-  const intercambiarMaterial = (item) => setDatos((actual) => {
+  const intercambiarMaterial = (item) => editarDatos((actual) => {
     if (soloLectura || materialesSoloLectura) return actual
     const detalleActual = actual.detalleMateriales?.[item] || {}
     if (seleccionMaterial?.item === item && seleccionMaterial.texto) {
@@ -360,12 +427,21 @@ export default function ProtocoloEntrega({ modulo, responsable, datosIniciales, 
     }
   })
   const guardar = async () => {
-    if (soloLectura) return
+    if (soloLectura || borrador || guardando) return
+    const datosVigentes = datosRef.current
     const materialesActualizados = materialesSoloLectura
       ? materiales
-      : crearMaterialesDesdeDetalle(datos.detalleMateriales, materiales)
+      : crearMaterialesDesdeDetalle(datosVigentes.detalleMateriales, materiales)
 
-    setGuardando(true); await onGuardar({ ...datos, materiales: materialesActualizados }); setGuardando(false)
+    setGuardando(true)
+    setErrorGuardado('')
+    try {
+      await onGuardar({ ...datosVigentes, materiales: materialesActualizados }, () => persistirBorrador(null))
+    } catch {
+      setErrorGuardado('No se pudo confirmar el guardado definitivo. Revisa antes de volver a intentar.')
+    } finally {
+      setGuardando(false)
+    }
   }
   const imprimir = () => {
     const tituloAnterior = document.title
@@ -572,14 +648,26 @@ export default function ProtocoloEntrega({ modulo, responsable, datosIniciales, 
 
   return <div className="protocolo-overlay">
     <div className="protocolo-toolbar">
-      {!soloLectura && <button className="protocolo-guardar" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando...' : 'Guardar protocolo'}</button>}
+      {!soloLectura && <button className="protocolo-guardar" onClick={guardar} disabled={guardando || Boolean(borrador)}>{guardando ? 'Guardando...' : 'Guardar protocolo'}</button>}
       <button className="protocolo-descargar" onClick={descargar} disabled={descargando}>{descargando ? 'Generando PDF...' : 'Descargar PDF'}</button>
       <button className="protocolo-imprimir" onClick={imprimir}>Imprimir</button>
       <button onClick={onCerrar} disabled={guardando}>Cerrar</button>
     </div>
+    {!soloLectura && (borrador || estadoBorrador || errorGuardado) && (
+      <div className="protocolo-borrador">
+        <span role="status">
+          {errorGuardado || (estadoBorrador === 'error'
+            ? 'No se pudo actualizar el borrador en este navegador.'
+            : borrador ? 'Hay un borrador sin guardar para este protocolo.' : 'Borrador local · No guardado como definitivo')}
+        </span>
+        {borrador && <button type="button" onClick={recuperarBorrador}>Recuperar borrador</button>}
+        {(borrador || estadoBorrador === 'local') && <button type="button" disabled={guardando} onClick={descartarBorrador}>Descartar borrador</button>}
+      </div>
+    )}
     <div
       ref={visorProtocoloRef}
       className="protocolo-visor"
+      inert={!soloLectura && (Boolean(borrador) || guardando)}
       onTouchStart={iniciarDesplazamientoTactil}
       onTouchMove={desplazarProtocoloTactil}
       onTouchEnd={finalizarDesplazamientoTactil}
