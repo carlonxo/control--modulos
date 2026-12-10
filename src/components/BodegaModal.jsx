@@ -150,8 +150,7 @@ function BodegaModal({
   const [nombreNuevaBodegaObra, setNombreNuevaBodegaObra] = useState('')
   const [creandoBodegaObra, setCreandoBodegaObra] = useState(false)
   const [eliminandoBodegaObra, setEliminandoBodegaObra] = useState(false)
-  const [resultadosBusquedaRemota, setResultadosBusquedaRemota] = useState([])
-  const [textoBusquedaRemota, setTextoBusquedaRemota] = useState('')
+  const [busquedaRemota, setBusquedaRemota] = useState(null)
   const [cargandoBusquedaRemota, setCargandoBusquedaRemota] = useState(false)
   const [falloBusquedaRemota, setFalloBusquedaRemota] = useState(false)
   const [mostrarCargaExcel, setMostrarCargaExcel] = useState(false)
@@ -273,7 +272,8 @@ function BodegaModal({
   const [materialesRecepcion, setMaterialesRecepcion] = useState([{ ...filaMovimientoVacia }])
   const [materialesMerma, setMaterialesMerma] = useState([{ ...filaMovimientoVacia }])
   const inventarioSeleccionado = inventarios.find((item) => item.id === inventarioSeleccionadoId) || inventarios[0]
-  const materialesInventario = inventarioSeleccionado?.items || []
+  const itemsInventarioSeleccionado = inventarioSeleccionado?.items
+  const materialesInventario = itemsInventarioSeleccionado || []
   const traspasosPendientes = alertasBodega.filter((alerta) => alerta.tipo_ingreso === 'traspaso_bodega')
   const mostrarPedidosHoy = Boolean(puedeVerPedidosHoy)
   const puedeVerHistorialVales = Boolean(puedeAdministrar || modoSoloBodega || puedeVerPedidosHoy)
@@ -292,8 +292,7 @@ function BodegaModal({
   useEffect(() => {
     const texto = busqueda.trim()
     if (texto.length < 2 || !buscarMaterialesRef.current) {
-      setResultadosBusquedaRemota([])
-      setTextoBusquedaRemota('')
+      setBusquedaRemota(null)
       setCargandoBusquedaRemota(false)
       setFalloBusquedaRemota(false)
       return undefined
@@ -306,8 +305,13 @@ function BodegaModal({
       try {
         const items = await buscarMaterialesRef.current(texto, ocultarSinStock)
         if (!vigente) return
-        setResultadosBusquedaRemota(items || [])
-        setTextoBusquedaRemota(texto)
+        setBusquedaRemota({
+          texto,
+          items: items || [],
+          inventarioId: inventarioSeleccionadoId,
+          itemsInventario: itemsInventarioSeleccionado,
+          soloConStock: ocultarSinStock,
+        })
       } catch (error) {
         console.error('No se pudo buscar el material en bodega', error)
         if (vigente) setFalloBusquedaRemota(true)
@@ -320,7 +324,7 @@ function BodegaModal({
       vigente = false
       clearTimeout(temporizador)
     }
-  }, [busqueda, ocultarSinStock, inventarioSeleccionadoId])
+  }, [busqueda, ocultarSinStock, inventarioSeleccionadoId, itemsInventarioSeleccionado])
 
   useEffect(() => {
     if (!alertaInicialId) return
@@ -399,8 +403,13 @@ function BodegaModal({
 
   const itemsFiltrados = useMemo(() => {
     const texto = normalizarBusqueda(busqueda)
-    const coincideBusquedaRemota = texto.length >= 2 && normalizarBusqueda(textoBusquedaRemota) === texto
-    if (coincideBusquedaRemota && !falloBusquedaRemota) return resultadosBusquedaRemota
+    // Si el inventario cambió, usa sus filas vigentes mientras se repite la búsqueda.
+    const coincideBusquedaRemota = busquedaRemota
+      && busquedaRemota.texto === busqueda.trim()
+      && busquedaRemota.inventarioId === inventarioSeleccionadoId
+      && busquedaRemota.itemsInventario === itemsInventarioSeleccionado
+      && busquedaRemota.soloConStock === ocultarSinStock
+    if (coincideBusquedaRemota && !falloBusquedaRemota) return busquedaRemota.items
     return materialesInventario.filter((item) => {
       if (ocultarSinStock && Number(item.saldoFinal || 0) <= 0) return false
       if (!texto) return true
@@ -413,7 +422,7 @@ function BodegaModal({
         normalizarBusqueda(item.unidad).includes(texto)
       )
     })
-  }, [busqueda, codigosBarraPorMaterial, falloBusquedaRemota, materialesInventario, ocultarSinStock, resultadosBusquedaRemota, textoBusquedaRemota])
+  }, [busqueda, busquedaRemota, codigosBarraPorMaterial, falloBusquedaRemota, inventarioSeleccionadoId, itemsInventarioSeleccionado, materialesInventario, ocultarSinStock])
   const tamanoPaginaInventario = 100
   const totalPaginasInventario = Math.max(1, Math.ceil(itemsFiltrados.length / tamanoPaginaInventario))
   const paginaInventarioSegura = Math.min(paginaInventario, totalPaginasInventario)
