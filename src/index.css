@@ -1244,6 +1244,66 @@ h1 {
   padding: 24px;
 }
 
+.exportar-inventario-dialogo {
+  width: min(420px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid #526c79;
+  border-radius: 12px;
+  background: #17242c;
+  color: white;
+  text-align: left;
+}
+
+.exportar-inventario-dialogo::backdrop { background: #0009; }
+.exportar-inventario-opciones { display: grid; gap: 8px; margin: 16px 0; }
+.exportar-inventario-opciones button { display: grid; gap: 4px; padding: 10px; text-align: left; }
+.exportar-inventario-opciones small { font-weight: normal; }
+
+.bodega-buscar-material {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.bodega-buscar-material-campo { position: relative; }
+.bodega-buscar-material-campo input { width: 100%; min-height: 44px; }
+
+.bodega-buscar-material-camara {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 5px 5px 0;
+  background: transparent;
+  color: #b9e2ff;
+  cursor: pointer;
+}
+
+.bodega-buscar-material-camara:hover,
+.bodega-buscar-material-camara[aria-expanded="true"] { background: #15354c; }
+.bodega-buscar-material-camara:focus-visible { outline: 2px solid #90caf9; outline-offset: -3px; }
+
+.bodega-escaner-camara {
+  flex: 1 1 100%;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bodega-escaner-camara video {
+  width: min(100%, 480px);
+  max-height: 35dvh;
+  object-fit: contain;
+  background: #111;
+  border-radius: 8px;
+}
+
 .protocolos-controles {
   position: sticky;
   left: 0;

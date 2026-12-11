@@ -87,7 +87,7 @@ function serializarJsonExcel(valor) {
   return valor ? JSON.stringify(valor) : ''
 }
 
-export function exportarInventarioBodegaExcel(inventario) {
+export function exportarInventarioBodegaExcel(inventario, { soloConStock = false } = {}) {
   if (!inventario?.items?.length) {
     alert('No hay inventario para exportar')
     return
@@ -132,7 +132,7 @@ export function exportarInventarioBodegaExcel(inventario) {
 
   const libro = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(libro, hoja, nombreHoja)
-  XLSX.writeFile(libro, `inventario_bodega_${fechaInventario}.xlsx`)
+  XLSX.writeFile(libro, `inventario_bodega_${fechaInventario}${soloConStock ? '_con_stock' : ''}.xlsx`)
 }
 
 export function exportarProyeccionMaterialesExcel(filas = [], periodos = [], periodosFuturos = []) {

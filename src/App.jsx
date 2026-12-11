@@ -17,6 +17,7 @@ import ProtocolosMensualesTabla from './components/ProtocolosMensualesTabla'
 import DetalleCobroModal from './components/DetalleCobroModal'
 import BotonValorCobro from './components/BotonValorCobro'
 import MenuLateral from './components/MenuLateral'
+import ExportarInventarioDialogo from './components/ExportarInventarioDialogo'
 import ProtocoloEntrega, { camposMateriales, parsearCantidadProtocolo } from './components/ProtocoloEntrega'
 import { obtenerHistorial } from './services/modulosService'
 import {
@@ -881,6 +882,7 @@ const [mostrarBalanceMateriales, setMostrarBalanceMateriales] = useState(false)
 const [mostrarBalanceMantencion, setMostrarBalanceMantencion] = useState(false)
 const [mostrarValesBodega, setMostrarValesBodega] = useState(false)
 const [mostrarBodega, setMostrarBodega] = useState(false)
+const [inventarioParaExportar, setInventarioParaExportar] = useState(null)
 const [alertaBodegaInicialId, setAlertaBodegaInicialId] = useState('')
 const [mostrarProyeccionMateriales, setMostrarProyeccionMateriales] = useState(false)
 const [pedidosProyeccionMateriales, setPedidosProyeccionMateriales] = useState([])
@@ -1572,6 +1574,7 @@ function limpiarBusquedaSerie() {
 
 function cerrarVentanasEmergentes({ conservarModulo = false, conservarListadoProtocolos = false, forzarCerrarMateriales = false } = {}) {
   cerrarPanelesFlotantes()
+  setInventarioParaExportar(null)
   if (!conservarListadoProtocolos) setMostrarProtocolosMensuales(false)
   const bloqueoCierreMateriales = mostrarEditorMateriales && hayMaterialesPendientes() && !forzarCerrarMateriales
   setMostrarResumenMateriales(false)
@@ -4123,10 +4126,24 @@ async function leerInventarioBodega() {
   }
 }
 
-function exportarInventarioBodegaActual() {
+function abrirExportacionInventarioBodega() {
   if (!puedeExportarInventarioBodega) return
   const inventarioActual = inventariosBodega.find((item) => item.id === inventarioBodegaSeleccionadoId) || inventariosBodega[0]
-  exportarInventarioBodegaExcel(inventarioActual)
+  if (!inventarioActual?.items?.length) {
+    mostrarNotificacion('No hay inventario para exportar.')
+    return
+  }
+  setInventarioParaExportar(inventarioActual)
+}
+
+async function exportarInventarioBodegaActual(inventario, soloConStock) {
+  if (!puedeExportarInventarioBodega || !inventario?.items?.length) return
+  setInventarioParaExportar(null)
+  try {
+    await exportarInventarioBodegaExcel(inventario, { soloConStock })
+  } catch (error) {
+    mostrarNotificacion('No se pudo exportar el inventario: ' + error.message)
+  }
 }
 
 async function corregirInventarioBodega({ item, nuevoSaldo, nuevoCodigo, nuevaDescripcion, motivo }) {
@@ -7223,7 +7240,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       nivel: 1,
       visible: (mostrarBodega || esRolBodega) && puedeExportarInventarioBodega,
       activo: false,
-      onClick: exportarInventarioBodegaActual,
+      onClick: abrirExportacionInventarioBodega,
     },
     {
       id: 'bodega-historial-vales',
@@ -9273,6 +9290,14 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       setMostrarBodega(false)
     }}
     onClickFondo={cerrarPanelesFlotantes}
+  />
+)}
+
+{inventarioParaExportar && (mostrarBodega || esRolBodega) && puedeExportarInventarioBodega && (
+  <ExportarInventarioDialogo
+    inventario={inventarioParaExportar}
+    onExportar={exportarInventarioBodegaActual}
+    onCerrar={() => setInventarioParaExportar(null)}
   />
 )}
 

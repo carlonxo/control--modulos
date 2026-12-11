@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import EscanerCamaraBodega from './EscanerCamaraBodega'
 import { etiquetaNumeroValeBodega } from '../utils/numeroValeBodega'
 
 let contadorFilasEdicionPedido = 0
@@ -144,6 +145,8 @@ function BodegaModal({
   onClickFondo,
 }) {
   const [busqueda, setBusqueda] = useState('')
+  const idBusquedaMaterial = useId()
+  const [mostrarCamaraBusqueda, setMostrarCamaraBusqueda] = useState(false)
   const [ocultarSinStock, setOcultarSinStock] = useState(false)
   const [paginaInventario, setPaginaInventario] = useState(1)
   const [mostrarCrearBodegaObra, setMostrarCrearBodegaObra] = useState(false)
@@ -965,19 +968,35 @@ function BodegaModal({
       ) : (
         <>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'end', flexWrap: 'wrap', marginBottom: '12px' }}>
-            <label style={{ display: 'grid', gap: '5px', flex: '1 1 420px' }}>
-              <strong>Buscar material</strong>
-              <input
-                type="text"
-                value={busqueda}
-                onChange={(e) => {
-                  setBusqueda(e.target.value)
-                  setPaginaInventario(1)
-                }}
-                placeholder="Buscar por código, código de barra, descripción o unidad"
-                style={inputStyle}
-              />
-            </label>
+            <div className="bodega-buscar-material">
+              <label htmlFor={idBusquedaMaterial}><strong>Buscar material</strong></label>
+              <div className="bodega-buscar-material-campo">
+                <input
+                  id={idBusquedaMaterial}
+                  type="text"
+                  value={busqueda}
+                  onChange={(e) => {
+                    setBusqueda(e.target.value)
+                    setPaginaInventario(1)
+                  }}
+                  placeholder="Código, descripción o unidad"
+                  style={{ ...inputStyle, paddingInlineEnd: '50px' }}
+                />
+                <button
+                  className="bodega-buscar-material-camara"
+                  type="button"
+                  onClick={() => setMostrarCamaraBusqueda((actual) => !actual)}
+                  aria-label={mostrarCamaraBusqueda ? 'Cerrar cámara' : 'Escanear código de barras con cámara'}
+                  aria-expanded={mostrarCamaraBusqueda}
+                  title={mostrarCamaraBusqueda ? 'Cerrar cámara' : 'Escanear código de barras'}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M4 6h4l1.5-2h5L16 6h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" />
+                    <circle cx="12" cy="13" r="3.5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -992,6 +1011,16 @@ function BodegaModal({
             >
               {ocultarSinStock ? 'Mostrar material sin stock' : 'Ocultar material sin stock'}
             </button>
+            {mostrarCamaraBusqueda && (
+              <EscanerCamaraBodega
+                onCerrar={() => setMostrarCamaraBusqueda(false)}
+                onCodigo={(codigo) => {
+                  setMostrarCamaraBusqueda(false)
+                  setBusqueda(codigo)
+                  setPaginaInventario(1)
+                }}
+              />
+            )}
           </div>
           {busqueda.trim().length >= 2 && (
             <small style={{ display: 'block', margin: '-6px 0 10px', color: falloBusquedaRemota ? '#ffcc80' : '#90caf9' }}>
@@ -3238,6 +3267,7 @@ function DetalleSolicitudBodega({
   const [datosValeEditados, setDatosValeEditados] = useState(() => obtenerDatosEditablesVale(alerta))
   const [filaSugerenciasEdicion, setFilaSugerenciasEdicion] = useState(null)
   const [textoEscaner, setTextoEscaner] = useState('')
+  const [mostrarCamaraEscaner, setMostrarCamaraEscaner] = useState(false)
   const [cantidadesEscaneadas, setCantidadesEscaneadas] = useState(() => leerEscaneosPedido(alerta?.id))
   const [mensajeEscaner, setMensajeEscaner] = useState(null)
   const [ajusteEscaneoPendiente, setAjusteEscaneoPendiente] = useState(null)
@@ -3302,13 +3332,17 @@ function DetalleSolicitudBodega({
   }, [alerta?.id, firmaItems, itemsPedido, materialesInventario])
 
   useEffect(() => {
-    if (!requiereEscaneo || ajusteEscaneoPendiente) return undefined
+    if (!requiereEscaneo || ajusteEscaneoPendiente || mostrarCamaraEscaner || window.matchMedia('(pointer: coarse)').matches) return undefined
 
     const enfocar = () => inputEscanerRef.current?.focus()
     enfocar()
     const intervalo = setInterval(enfocar, 1500)
     return () => clearInterval(intervalo)
-  }, [requiereEscaneo, ajusteEscaneoPendiente])
+  }, [requiereEscaneo, ajusteEscaneoPendiente, mostrarCamaraEscaner])
+
+  useEffect(() => {
+    if (!requiereEscaneo) setMostrarCamaraEscaner(false)
+  }, [requiereEscaneo])
 
   function cambiarItem(indice, campo, valor) {
     setItemsEditados((actuales) => actuales.map((item, i) => (
@@ -3371,9 +3405,11 @@ function DetalleSolicitudBodega({
     }
   }
 
-  async function procesarEscaneo(valor) {
-    if (ajusteEscaneoPendiente || guardandoAjusteEscaneo) return
-    const { cantidad, codigo } = interpretarLecturaEscaner(valor)
+  async function procesarEscaneo(valor, { desdeCamara = false } = {}) {
+    if (!requiereEscaneo || entregando || verificandoEntrega || ajusteEscaneoPendiente || guardandoAjusteEscaneo || guardandoCambioMaterial) return
+    const { cantidad, codigo } = desdeCamara
+      ? { cantidad: 1, codigo: valor }
+      : interpretarLecturaEscaner(valor)
     if (!codigo) return
 
     const materialResuelto = resolverMaterialEscaneado(codigo, materialesInventario, codigosBarraBodega)
@@ -3473,7 +3509,7 @@ function DetalleSolicitudBodega({
   }
 
   async function entregarPedidoActual() {
-    if (entregado || denegado || entregando || verificandoEntrega || editando || guardandoCambioMaterial || cambioMaterialActivo || ajusteEscaneoPendiente || guardandoAjusteEscaneo) return
+    if (entregado || denegado || entregando || verificandoEntrega || editando || mostrarCamaraEscaner || guardandoCambioMaterial || cambioMaterialActivo || ajusteEscaneoPendiente || guardandoAjusteEscaneo) return
 
     setVerificandoEntrega(true)
     let pedidoActual = null
@@ -3748,7 +3784,7 @@ function DetalleSolicitudBodega({
                 ref={inputEscanerRef}
                 type="text"
                 value={textoEscaner}
-                disabled={Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo}
+                disabled={mostrarCamaraEscaner || Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo}
                 onChange={(e) => setTextoEscaner(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter') return
@@ -3784,6 +3820,28 @@ function DetalleSolicitudBodega({
                 </div>
               )}
             </label>
+            {!mostrarCamaraEscaner && (
+              <button
+                type="button"
+                onClick={() => setMostrarCamaraEscaner(true)}
+                disabled={Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo || guardandoCambioMaterial || entregando || verificandoEntrega}
+                style={{ ...botonAzul, alignSelf: 'center' }}
+              >
+                Escanear con cámara
+              </button>
+            )}
+            {mostrarCamaraEscaner && (
+              <EscanerCamaraBodega
+                key={alerta.id}
+                onCerrar={() => setMostrarCamaraEscaner(false)}
+                onCodigo={(codigo) => {
+                  setMostrarCamaraEscaner(false)
+                  procesarEscaneo(codigo, { desdeCamara: true }).catch(() => {
+                    setMensajeEscaner({ tipo: 'error', texto: 'No se pudo registrar la lectura. Vuelve a intentar.' })
+                  })
+                }}
+              />
+            )}
             <div style={{ flex: '1 1 260px', alignSelf: 'stretch', display: 'grid', alignItems: 'center' }}>
               {mensajeEscaner ? (
                 <div
@@ -4071,7 +4129,7 @@ function DetalleSolicitudBodega({
               </button>
               <button
                 type="button"
-                disabled={entregando || verificandoEntrega || entregado || denegado || editando || guardandoCambioMaterial || cambioMaterialActivo || Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo}
+                disabled={entregando || verificandoEntrega || entregado || denegado || editando || mostrarCamaraEscaner || guardandoCambioMaterial || cambioMaterialActivo || Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo}
                 onClick={entregarPedidoActual}
                 style={{
                   ...botonVerde,
