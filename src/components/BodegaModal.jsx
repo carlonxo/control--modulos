@@ -72,7 +72,6 @@ function BodegaModal({
   puedeExportarInventario,
   alertasBodega = [],
   alertaInicialId = '',
-  mostrarAlertasBodega,
   pedidosBodegaHoy = [],
   mostrarPedidosBodegaHoy,
   devolucionesBodegaHoy = [],
@@ -127,7 +126,6 @@ function BodegaModal({
   onImprimirPedidosGeneral,
   onImprimirHistorialVales,
   onImprimirHistorialValesGeneral,
-  onToggleAlertasBodega,
   onTogglePedidosBodegaHoy,
   onToggleDevolucionesBodegaHoy,
   onToggleHistorialValesBodega,
@@ -798,16 +796,6 @@ function BodegaModal({
           </button>
           <button type="button" disabled={creandoBodegaObra} onClick={() => setMostrarCrearBodegaObra(false)} style={botonGris}>Cancelar</button>
         </form>
-      )}
-
-      {(puedeOperarBodega || puedeAprobarPedidos) && (
-        <CampanaBodega
-          alertas={alertasBodega}
-          visible={mostrarAlertasBodega}
-          onToggle={onToggleAlertasBodega}
-          onActualizar={onActualizarAlertasBodega}
-          onSeleccionar={setAlertaBodegaSeleccionada}
-        />
       )}
 
       {alertaBodegaSeleccionada?.tipo_ingreso === 'traspaso_bodega' && createPortal(
@@ -2072,86 +2060,6 @@ function PanelRecepcionarMaterial({
         </button>
       </div>
     </div>
-  )
-}
-
-function CampanaBodega({
-  alertas,
-  visible,
-  onToggle,
-  onActualizar,
-  onSeleccionar,
-}) {
-  return (
-    <>
-      <button
-        type="button"
-        aria-label="Ver pedidos y devoluciones de bodega"
-        onClick={(e) => {
-          e.stopPropagation()
-          onToggle?.()
-          onActualizar?.()
-        }}
-        style={{
-          position: 'fixed',
-          left: '12px',
-          bottom: '20px',
-          width: '52px',
-          height: '52px',
-          borderRadius: '50%',
-          border: '2px solid white',
-          background: '#1976d2',
-          color: 'white',
-          fontSize: '24px',
-          zIndex: 2600,
-          cursor: 'pointer',
-          boxShadow: '0 4px 14px rgba(0,0,0,0.4)',
-        }}
-      >
-        {'\u{1F514}'}
-        {alertas.length > 0 && (
-          <span style={contadorCampanaStyle}>
-            {alertas.length}
-          </span>
-        )}
-      </button>
-
-      {visible && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          style={panelCampanaBodegaStyle}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center', marginBottom: '10px' }}>
-            <h3 style={{ margin: 0 }}>Notificaciones bodega</h3>
-            <button type="button" onClick={onActualizar} style={botonMiniGris}>
-              Actualizar
-            </button>
-          </div>
-
-          {alertas.length === 0 ? (
-            <p style={{ margin: 0, color: '#ccc' }}>No hay pedidos, devoluciones o traspasos pendientes.</p>
-          ) : (
-            <div style={{ display: 'grid', gap: '8px' }}>
-              {alertas.map((alerta) => {
-                const totalItems = (alerta.items || []).length
-                return (
-                  <button
-                    key={alerta.id}
-                    type="button"
-                    onClick={() => onSeleccionar?.(alerta)}
-                    style={botonAlertaBodegaStyle}
-                  >
-                    <strong>{obtenerEtiquetaAlertaBodega(alerta)}</strong>
-                    <span>{alerta.solicitante_nombre || alerta.usuario_nombre || 'Sin usuario'}</span>
-                    <strong>total {formatearNumero(totalItems)}</strong>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      )}
-    </>
   )
 }
 
@@ -5117,57 +5025,6 @@ const botonSugerenciaMaterialStyle = {
   textAlign: 'left',
   fontWeight: 700,
   whiteSpace: 'normal',
-}
-
-const contadorCampanaStyle = {
-  position: 'absolute',
-  top: '-6px',
-  right: '-6px',
-  minWidth: '20px',
-  height: '20px',
-  padding: '0 4px',
-  boxSizing: 'border-box',
-  borderRadius: '10px',
-  background: '#d32f2f',
-  color: 'white',
-  fontSize: '12px',
-  lineHeight: '20px',
-  fontWeight: 700,
-}
-
-const panelCampanaBodegaStyle = {
-  position: 'fixed',
-  left: '12px',
-  bottom: '82px',
-  width: 'calc(100vw - 24px)',
-  maxWidth: '430px',
-  maxHeight: '62vh',
-  overflowY: 'auto',
-  padding: '16px',
-  boxSizing: 'border-box',
-  border: '1px solid white',
-  borderRadius: '10px',
-  background: '#222',
-  color: 'white',
-  textAlign: 'left',
-  zIndex: 2599,
-  boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
-}
-
-const botonAlertaBodegaStyle = {
-  display: 'grid',
-  gridTemplateColumns: 'auto minmax(0, 1fr) auto',
-  gap: '8px',
-  alignItems: 'center',
-  width: '100%',
-  padding: '10px',
-  border: '1px solid #555',
-  borderRadius: '8px',
-  background: '#333',
-  color: 'white',
-  cursor: 'pointer',
-  textAlign: 'left',
-  fontWeight: 800,
 }
 
 const filaPedidoHoyStyle = {

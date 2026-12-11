@@ -928,7 +928,6 @@ const [observacionValeBodega, setObservacionValeBodega] = useState('')
 const [modoValeManual, setModoValeManual] = useState(false)
 const [valesBodegaDia, setValesBodegaDia] = useState([])
 const [alertasBodega, setAlertasBodega] = useState([])
-const [mostrarAlertasBodega, setMostrarAlertasBodega] = useState(false)
 const [pedidosBodegaHoy, setPedidosBodegaHoy] = useState([])
 const [mostrarPedidosBodegaHoy, setMostrarPedidosBodegaHoy] = useState(false)
 const [devolucionesBodegaHoy, setDevolucionesBodegaHoy] = useState([])
@@ -1199,10 +1198,8 @@ const datosFiltradosPorProyecto = proyectosFiltroActivos.length
 const llamadosPendientes = datos.filter(
   (modulo) => modulo.serie && esSolicitudPruebaActiva(modulo.solicitud_prueba)
 )
-const solicitudesMaterialPendientesRevision = puedeRecibirAvisosBodega
-  ? alertasBodega.filter((vale) => vale.tipo_ingreso === 'pedido_app')
-  : []
-const totalAvisosPendientes = (recibeAvisosPrueba ? llamadosPendientes.length : 0) + solicitudesMaterialPendientesRevision.length
+const avisosBodega = puedeRecibirAvisosBodega ? alertasBodega : []
+const totalAvisosPendientes = (recibeAvisosPrueba ? llamadosPendientes.length : 0) + avisosBodega.length
 const ingresosProtocolosMensuales = protocolosMensuales.reduce(
   (total, registro) => total + Number(registro.valorTotal || 0),
   0
@@ -7421,8 +7418,10 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
                 type="button"
                 className="encabezado-boton-avisos"
                 aria-label="Ver avisos pendientes"
+                aria-expanded={mostrarLlamadosPendientes}
                 onClick={(e) => {
                   e.stopPropagation()
+                  if (!mostrarLlamadosPendientes && puedeRecibirAvisosBodega) cargarAlertasBodega()
                   setMostrarLlamadosPendientes((actual) => !actual)
                 }}
               >
@@ -7602,7 +7601,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
                 ) : (
                   <>
                     {recibeAvisosPrueba && (
-                      <div style={{ marginBottom: solicitudesMaterialPendientesRevision.length > 0 ? '14px' : 0 }}>
+                      <div style={{ marginBottom: avisosBodega.length > 0 ? '14px' : 0 }}>
                         <h4 style={{ margin: '0 0 8px', color: '#90caf9' }}>Pruebas eléctricas</h4>
                         {llamadosPendientes.length === 0 ? (
                           <p style={{ color: '#bbb', margin: 0 }}>Sin llamados pendientes.</p>
@@ -7626,17 +7625,17 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
 
                     {puedeRecibirAvisosBodega && (
                       <div>
-                        <h4 style={{ margin: '0 0 8px', color: '#ffcc80' }}>Solicitudes de material</h4>
-                        {solicitudesMaterialPendientesRevision.length === 0 ? (
-                          <p style={{ color: '#bbb', margin: 0 }}>Sin solicitudes pendientes.</p>
+                        <h4 style={{ margin: '0 0 8px', color: '#ffcc80' }}>Avisos de Bodega</h4>
+                        {avisosBodega.length === 0 ? (
+                          <p style={{ color: '#bbb', margin: 0 }}>Sin pedidos, devoluciones ni traspasos pendientes.</p>
                         ) : (
-                          solicitudesMaterialPendientesRevision.map((pedido) => (
+                          avisosBodega.map((aviso) => (
                             <button
-                              key={pedido.id}
+                              key={`${aviso.tipo_ingreso}-${aviso.id}`}
                               type="button"
                               onClick={() => {
                                 setMostrarLlamadosPendientes(false)
-                                abrirBodega({ alertaId: pedido.id })
+                                abrirBodega({ alertaId: aviso.id })
                               }}
                               style={{
                                 width: '100%',
@@ -7650,12 +7649,16 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
                               }}
                             >
                               <strong style={{ display: 'block' }}>
-                                {pedido.solicitante_nombre || pedido.usuario_nombre || 'Sin solicitante'}
+                                {aviso.tipo_ingreso === 'traspaso_bodega'
+                                  ? `Traspaso desde ${obtenerNombreBodega(aviso.bodega)}`
+                                  : `${aviso.tipo_ingreso === 'devolucion_app' ? 'Devolución' : 'Pedido'} · ${aviso.solicitante_nombre || aviso.usuario_nombre || 'Sin solicitante'}`}
                               </strong>
                               <span style={{ display: 'block', marginTop: '2px', fontSize: '13px', color: '#ccc' }}>
-                                Serie {pedido.serie || '-'} · {(pedido.items || []).length} material(es)
+                                {aviso.tipo_ingreso === 'traspaso_bodega'
+                                  ? `Documento ${aviso.documento || '-'}`
+                                  : `Serie ${aviso.serie || '-'}`} · {(aviso.items || []).length} material(es)
                               </span>
-                              <small style={{ color: '#90caf9' }}>Ver detalle de la solicitud</small>
+                              <small style={{ color: '#90caf9' }}>Ver detalle</small>
                             </button>
                           ))
                         )}
@@ -9193,7 +9196,6 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     puedeExportarInventario={puedeExportarInventarioBodega}
     alertasBodega={alertasBodega}
     alertaInicialId={alertaBodegaInicialId}
-    mostrarAlertasBodega={mostrarAlertasBodega}
     pedidosBodegaHoy={pedidosBodegaHoy}
     mostrarPedidosBodegaHoy={mostrarPedidosBodegaHoy}
     devolucionesBodegaHoy={devolucionesBodegaHoy}
@@ -9246,7 +9248,6 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     onImprimirPedidosGeneral={imprimirPedidosBodegaHoyGeneral}
     onImprimirHistorialVales={imprimirHistorialValesBodega}
     onImprimirHistorialValesGeneral={imprimirHistorialValesBodegaGeneral}
-    onToggleAlertasBodega={() => setMostrarAlertasBodega((actual) => !actual)}
     onTogglePedidosBodegaHoy={alternarPanelPedidosBodegaHoy}
     onToggleDevolucionesBodegaHoy={alternarPanelDevolucionesBodegaHoy}
     onToggleHistorialValesBodega={async () => {
