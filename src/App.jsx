@@ -1056,6 +1056,7 @@ const puedeVerMenuAcciones = puedeAgregarModulos || puedeDescargarProtocolosDiar
 const puedeVerMenuModulo = tienePermiso(perfil?.rol, 'verMenuModulo')
 const esRolBodega = perfil?.rol === 'bodega'
 const puedeOperarComoBodega = esRolBodega || perfil?.rol === 'analista'
+const puedeEntregarPedidosBodega = puedeOperarComoBodega || perfil?.rol === 'admin'
 const puedeRevisarSolicitudesBodega = ['admin', 'operador'].includes(perfil?.rol)
 const puedeRecibirAvisosBodega = puedeRevisarSolicitudesBodega || puedeOperarComoBodega
 const puedeConsultarTraspasosBodega = ['admin', 'analista', 'bodega'].includes(perfil?.rol)
@@ -4771,7 +4772,7 @@ async function guardarDevolucionBodegaConMateriales(datosDevolucion, materialesD
 }
 
 async function entregarSolicitudBodega(alerta, opcionesEntrega = {}) {
-  if (!puedeOperarComoBodega || !alerta?.id) return false
+  if (!puedeEntregarPedidosBodega || !alerta?.id) return false
 
   // La edición de materiales reemplaza las filas del detalle y, por lo tanto,
   // también sus identificadores. Volvemos a leer el pedido antes de preparar
@@ -9154,6 +9155,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     puedeEditarPedidosEntregados={puedeEditarPedidosEntregadosBodega}
     puedeEditarDatosVale={puedeEditarDatosValeBodega}
     puedeGestionarPedidos={puedeOperarComoBodega}
+    puedeEntregarPedidos={puedeEntregarPedidosBodega}
     puedeAprobarPedidos={puedeRevisarSolicitudesBodega}
     puedeCrearPedido={puedeCrearPedidoBodega}
     bodegaActiva={bodegaActiva}

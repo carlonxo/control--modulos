@@ -1288,6 +1288,30 @@ h1 {
 .bodega-buscar-material-camara[aria-expanded="true"] { background: #15354c; }
 .bodega-buscar-material-camara:focus-visible { outline: 2px solid #90caf9; outline-offset: -3px; }
 
+.bodega-acciones-detalle-pedido {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.bodega-camara-detalle-pedido {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #64b5f6;
+  border-radius: 8px;
+  color: white;
+  background: #1565c0;
+  cursor: pointer;
+}
+
+.bodega-camara-detalle-pedido:disabled { opacity: .55; cursor: not-allowed; }
+
 .bodega-escaner-camara {
   flex: 1 1 100%;
   display: grid;
