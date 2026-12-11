@@ -3833,10 +3833,11 @@ function DetalleSolicitudBodega({
             {mostrarCamaraEscaner && (
               <EscanerCamaraBodega
                 key={alerta.id}
+                continuo
+                pausado={Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo || guardandoCambioMaterial}
                 onCerrar={() => setMostrarCamaraEscaner(false)}
                 onCodigo={(codigo) => {
-                  setMostrarCamaraEscaner(false)
-                  procesarEscaneo(codigo, { desdeCamara: true }).catch(() => {
+                  return procesarEscaneo(codigo, { desdeCamara: true }).catch(() => {
                     setMensajeEscaner({ tipo: 'error', texto: 'No se pudo registrar la lectura. Vuelve a intentar.' })
                   })
                 }}
