@@ -1320,6 +1320,28 @@ h1 {
   min-width: 0;
 }
 
+.gestion-entrega-vale {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #526c79;
+  border-radius: 8px;
+  background: #1b2a30;
+}
+
+.gestion-entrega-vale h3,
+.gestion-entrega-vale h4 { margin: 0; }
+.gestion-entrega-vale button { min-height: 38px; }
+.gestion-vale-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.gestion-vale-solicitud { display: grid; text-align: left; gap: 4px; padding: 8px; }
+.gestion-vale-error { color: #ffb4a9; }
+.gestion-entrega-vale form,
+.gestion-vale-motivo { display: grid; gap: 8px; }
+.gestion-vale-material { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: 8px; align-items: center; }
+.gestion-vale-material small { display: block; color: #b8c9d2; }
+.gestion-vale-material input, .gestion-vale-motivo textarea { min-width: 0; padding: 6px; }
+
 .bodega-escaner-camara video {
   width: min(100%, 480px);
   max-height: 35dvh;

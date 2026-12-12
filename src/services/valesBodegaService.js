@@ -81,7 +81,8 @@ export async function cargarItemsValesBodegaPorRango({
   if (!errorVales && vales.length > 0) {
     const { items, error: errorItems } = await cargarItemsPorVales({
       supabase,
-      vales,
+      vales: vales.filter((vale) => vale.estado_bodega !== 'anulado'
+        && (!vale.vale_origen_id || vale.estado_bodega === 'entregado')),
     })
     if (!errorItems) {
       return {
@@ -214,10 +215,19 @@ async function cargarValesBodegaCabeceraPorRango({
 }) {
   let { data, error } = await supabase
     .from('vales_bodega')
-    .select('id, fecha, serie, bodega, solicitante_id, solicitante_nombre, tipo_ingreso')
+    .select('id, fecha, serie, bodega, solicitante_id, solicitante_nombre, tipo_ingreso, estado_bodega, vale_origen_id')
     .eq('bodega', bodega)
     .gte('fecha', fechaInicio)
     .lt('fecha', fechaFin)
+
+  if (error?.message?.includes('vale_origen_id') || error?.message?.includes('estado_bodega')) {
+    ;({ data, error } = await supabase
+      .from('vales_bodega')
+      .select('id, fecha, serie, bodega, solicitante_id, solicitante_nombre, tipo_ingreso')
+      .eq('bodega', bodega)
+      .gte('fecha', fechaInicio)
+      .lt('fecha', fechaFin))
+  }
 
   if (error?.message?.includes('serie')) {
     ;({ data, error } = await supabase
@@ -316,7 +326,10 @@ async function cargarItemsPorVales({
 const columnasDetalleVale = 'id, fecha, serie, bodega, archivo_nombre, usuario_nombre, solicitante_id, solicitante_nombre, tipo_ingreso, observacion, estado_bodega, fecha_entrega_bodega, entregado_por, created_at'
 
 async function consultarValeConCorrelativo(consultar) {
-  const resultado = await consultar(`${columnasDetalleVale}, numero_vale`)
+  let resultado = await consultar(`${columnasDetalleVale}, numero_vale, vale_origen_id, entrega_registrada, tiene_devoluciones_vinculadas`)
+  if (/vale_origen_id|entrega_registrada|tiene_devoluciones_vinculadas/.test(resultado.error?.message || '')) {
+    resultado = await consultar(`${columnasDetalleVale}, numero_vale`)
+  }
   if (resultado.error?.message?.includes('numero_vale')) return consultar(columnasDetalleVale)
   return resultado
 }
@@ -418,7 +431,7 @@ export async function cargarValesBodegaDia({
   return {
     vales: (vales || []).map((vale) => ({
       ...vale,
-      items: deduplicarItemsValeBodega(itemsPorVale[vale.id] || []),
+      items: vale.vale_origen_id ? itemsPorVale[vale.id] || [] : deduplicarItemsValeBodega(itemsPorVale[vale.id] || []),
     })),
     error: null,
   }
@@ -444,10 +457,26 @@ export async function cargarValeBodegaPorId({ supabase, id, conservarDetalleOrig
   return {
     vale: {
       ...vale,
-      items: conservarDetalleOriginal ? (items || []) : deduplicarItemsValeBodega(items || []),
+      items: conservarDetalleOriginal || vale.vale_origen_id ? (items || []) : deduplicarItemsValeBodega(items || []),
     },
     error: null,
   }
+}
+
+export async function cargarDevolucionesVinculadasPendientes({ supabase, bodega }) {
+  const { data: vales, error } = await supabase.from('vales_bodega')
+    .select(`${columnasDetalleVale}, numero_vale, vale_origen_id`)
+    .eq('bodega', bodega)
+    .eq('tipo_ingreso', 'devolucion_app')
+    .eq('estado_bodega', 'pendiente')
+    .not('vale_origen_id', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(100)
+  if (error || !vales?.length) return { vales: [], error }
+
+  const { items, error: errorItems } = await cargarItemsPorVales({ supabase, vales })
+  if (errorItems) return { vales: [], error: errorItems }
+  return { vales: vales.map((vale) => ({ ...vale, items: items.filter((item) => item.vale_id === vale.id) })), error: null }
 }
 
 export async function cargarMisPedidosBodega({

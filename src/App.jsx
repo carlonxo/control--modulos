@@ -73,6 +73,7 @@ import {
   cargarPedidosEntregadosBodegaPorRango,
   cargarResumenOperacionalMensual,
   cargarMisPedidosBodega as cargarMisPedidosBodegaSupabase,
+  cargarDevolucionesVinculadasPendientes,
   cargarValeBodegaPorId as cargarValeBodegaPorIdSupabase,
   cargarValesBodegaDia as cargarValesBodegaDiaSupabase,
   guardarValeBodega as guardarValeBodegaSupabase,
@@ -495,7 +496,7 @@ function esSolicitudPendienteRevisionBodega(vale = {}) {
 }
 
 function esSolicitudCerradaBodega(vale = {}) {
-  return ['entregado', 'denegado'].includes(String(vale.estado_bodega || '').toLowerCase())
+  return ['entregado', 'denegado', 'anulado'].includes(String(vale.estado_bodega || '').toLowerCase())
 }
 
 function obtenerBodegaInventario(inventario = {}) {
@@ -3009,13 +3010,16 @@ async function cargarAlertasBodega(fecha = fechaActualLocalInput()) {
       })
     : Promise.resolve({ traspasos: [], error: null })
 
-  const [{ vales, error }, { traspasos, error: errorTraspasos }] = await Promise.all([
+  const [{ vales, error }, { traspasos, error: errorTraspasos }, { vales: devolucionesPendientes }] = await Promise.all([
     cargarValesBodegaDiaSupabase({
       supabase,
       fecha,
       bodega: bodegaActiva,
     }),
     consultaTraspasos,
+    puedeOperarComoBodega
+      ? cargarDevolucionesVinculadasPendientes({ supabase, bodega: bodegaActiva })
+      : Promise.resolve({ vales: [] }),
   ])
 
   if (error) {
@@ -3040,7 +3044,46 @@ async function cargarAlertasBodega(fecha = fechaActualLocalInput()) {
 
   setPedidosBodegaHoy(solicitudesVisibles.filter((vale) => vale.tipo_ingreso === 'pedido_app'))
   setDevolucionesBodegaHoy(solicitudesVisibles.filter((vale) => vale.tipo_ingreso === 'devolucion_app'))
-  setAlertasBodega([...alertasVisibles, ...(errorTraspasos ? [] : traspasos || [])])
+  const idsAvisos = new Set(alertasVisibles.map((vale) => vale.id))
+  setAlertasBodega([
+    ...alertasVisibles,
+    ...devolucionesPendientes.filter((vale) => !idsAvisos.has(vale.id)),
+    ...(errorTraspasos ? [] : traspasos || []),
+  ])
+}
+
+async function gestionarValeBodega(accion, datos = {}) {
+  const operaciones = {
+    consultar: ['consultar_gestion_vale_bodega', { p_vale_id: datos.valeId }],
+    devolver: ['solicitar_devolucion_vinculada', { p_vale_id: datos.valeId, p_motivo: datos.motivo, p_items: datos.items }],
+    solicitarAnulacion: ['solicitar_anulacion_entrega_vale', { p_vale_id: datos.valeId, p_motivo: datos.motivo }],
+    resolverAnulacion: ['resolver_anulacion_entrega_vale', { p_solicitud_id: datos.solicitudId, p_aprobar: datos.aprobar, p_motivo: datos.motivo }],
+    listarAnulaciones: ['listar_anulaciones_entrega_pendientes', {}],
+  }
+  const [nombre, parametros] = operaciones[accion]
+  const { data, error } = await supabase.rpc(nombre, parametros)
+  if (error) {
+    throw new Error(error.code === 'PGRST202'
+      ? 'Falta activar las devoluciones vinculadas y anulaciones en Supabase.'
+      : error.code === '23505' && accion === 'solicitarAnulacion'
+        ? 'Ya existe una solicitud de anulación para este vale.'
+        : error.message)
+  }
+  if (accion === 'devolver') {
+    mostrarNotificacion('Devolución solicitada. Bodega debe confirmar la recepción.')
+  } else if (accion === 'solicitarAnulacion') {
+    mostrarNotificacion('Anulación solicitada. El inventario no se modificó.')
+  } else if (accion === 'resolverAnulacion') {
+    if (datos.aprobar) {
+      setPedidosBodegaHoy((vales) => vales.map((vale) => vale.id === data.vale_id ? { ...vale, estado_bodega: 'anulado' } : vale))
+      setHistorialValesBodega((vales) => vales.map((vale) => vale.id === data.vale_id ? { ...vale, estado_bodega: 'anulado' } : vale))
+      mostrarNotificacion('Entrega anulada. Se revirtió el descuento registrado.')
+      void Promise.allSettled([cargarInventariosBodega(), cargarAlertasBodega(), recalcularResumenOperacionalPorFecha(data.fecha_entrega)])
+    } else {
+      mostrarNotificacion('Anulación rechazada. El inventario no se modificó.')
+    }
+  }
+  return data
 }
 
 async function cargarMisPedidosBodega() {
@@ -5222,6 +5265,9 @@ async function editarSolicitudBodega(alerta, itemsEditados, datosValeEditados = 
   if (editaMateriales && pedidoEntregado && !puedeEditarPedidosEntregadosBodega) {
     mostrarNotificacion('Solo admin puede editar pedidos ya entregados')
     return false
+  }
+  if (editaMateriales && (alerta.entrega_registrada || alerta.tiene_devoluciones_vinculadas || alerta.vale_origen_id)) {
+    return { error: 'El detalle de este vale está protegido. Registra una devolución o solicita anularlo.' }
   }
 
   const items = (editaMateriales ? itemsEditados : (alerta.items || []))
@@ -9240,6 +9286,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     onActualizarProximoNumeroDespacho={cargarProximoNumeroDespachoBodega}
     onEntregarSolicitudBodega={entregarSolicitudBodega}
     onRecepcionarDevolucionBodega={recepcionarDevolucionBodega}
+    onGestionarVale={gestionarValeBodega}
     onRecepcionarTraspasoBodega={recepcionarTraspasoBodega}
     onAprobarSolicitudBodega={aprobarSolicitudBodega}
     onDenegarSolicitudBodega={denegarSolicitudBodega}

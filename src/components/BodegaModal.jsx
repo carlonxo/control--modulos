@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import EscanerCamaraBodega from './EscanerCamaraBodega'
+import GestionEntregaVale, { PanelAnulacionesPendientes } from './GestionEntregaVale'
 import { etiquetaNumeroValeBodega } from '../utils/numeroValeBodega'
 
 let contadorFilasEdicionPedido = 0
@@ -118,6 +119,7 @@ function BodegaModal({
   onActualizarProximoNumeroDespacho,
   onEntregarSolicitudBodega,
   onRecepcionarDevolucionBodega,
+  onGestionarVale,
   onRecepcionarTraspasoBodega,
   onAprobarSolicitudBodega,
   onDenegarSolicitudBodega,
@@ -153,6 +155,9 @@ function BodegaModal({
   onClickFondo,
 }) {
   const [busqueda, setBusqueda] = useState('')
+  const [mostrarAnulaciones, setMostrarAnulaciones] = useState(false)
+  const [revisionAnulaciones, setRevisionAnulaciones] = useState(0)
+  const [errorAbrirAnulacion, setErrorAbrirAnulacion] = useState('')
   const idBusquedaMaterial = useId()
   const [mostrarCamaraBusqueda, setMostrarCamaraBusqueda] = useState(false)
   const [ocultarSinStock, setOcultarSinStock] = useState(false)
@@ -758,6 +763,9 @@ function BodegaModal({
               <button type="button" onClick={() => setMostrarCrearBodegaObra((actual) => !actual)} style={botonMiniAzul}>
                 + Bodega de obra
               </button>
+              <button type="button" onClick={() => setMostrarAnulaciones((actual) => !actual)} aria-expanded={mostrarAnulaciones} style={botonMiniAzul}>
+                Anulaciones pendientes
+              </button>
               {bodegasDisponibles.find((bodega) => bodega.valor === bodegaActiva)?.tipo === 'obra' && (
                 <button
                   type="button"
@@ -798,6 +806,22 @@ function BodegaModal({
         </form>
       )}
 
+      {puedeSeleccionarBodega && mostrarAnulaciones && (
+        <>
+          <PanelAnulacionesPendientes
+            onGestionar={onGestionarVale}
+            revision={revisionAnulaciones}
+            onAbrirVale={async (id) => {
+              setErrorAbrirAnulacion('')
+              const vale = await onActualizarPedidoBodega?.(id)
+              if (vale) setAlertaBodegaSeleccionada(vale)
+              else setErrorAbrirAnulacion('No se pudo abrir el vale. Vuelve a intentar.')
+            }}
+          />
+          {errorAbrirAnulacion && <p role="alert">{errorAbrirAnulacion}</p>}
+        </>
+      )}
+
       {alertaBodegaSeleccionada?.tipo_ingreso === 'traspaso_bodega' && createPortal(
         <DetalleTraspasoBodega
           traspaso={alertaBodegaSeleccionada}
@@ -826,6 +850,12 @@ function BodegaModal({
           puedeGestionar={puedeGestionarPedidos}
           puedeEntregar={puedeEntregarPedidos}
           puedeAprobar={puedeAprobarPedidos}
+          puedeDevolverDesdeVale={soloSolicitarMaterial}
+          puedeSolicitarAnulacion={puedeOperarBodega}
+          puedeResolverAnulacion={puedeSeleccionarBodega}
+          onGestionarVale={onGestionarVale}
+          onRevisionAnulacion={() => setRevisionAnulaciones((actual) => actual + 1)}
+          onValeAnulado={() => setAlertaBodegaSeleccionada((actual) => actual ? { ...actual, estado_bodega: 'anulado' } : actual)}
           onEditar={async (itemsEditados, datosValeEditados) => {
             const resultado = await onEditarSolicitudBodega?.(alertaBodegaSeleccionada, itemsEditados, datosValeEditados)
             if (!resultado || resultado.error) {
@@ -3169,6 +3199,12 @@ function DetalleSolicitudBodega({
   puedeGestionar,
   puedeEntregar,
   puedeAprobar,
+  puedeDevolverDesdeVale,
+  puedeSolicitarAnulacion,
+  puedeResolverAnulacion,
+  onGestionarVale,
+  onRevisionAnulacion,
+  onValeAnulado,
   onEditar,
   onActualizarPedido,
   onAprobar,
@@ -3201,7 +3237,9 @@ function DetalleSolicitudBodega({
   const solicitado = estadoPedido === 'solicitado'
   const entregado = estadoPedido === 'entregado'
   const denegado = estadoPedido === 'denegado'
-  const puedeEditarEstePedido = puedeEditar && esPedido
+  const anulado = estadoPedido === 'anulado'
+  const puedeEditarEstePedido = puedeEditar && esPedido && !anulado
+    && !alerta.entrega_registrada && !alerta.tiene_devoluciones_vinculadas
     && ((!entregado && !denegado) || puedeEditarEntregados)
     && (!solicitado || puedeAprobar)
   const fueModificadoPorBodega = tieneMarcaModificacionBodega(alerta.observacion)
@@ -3615,6 +3653,19 @@ function DetalleSolicitudBodega({
             </button>
           </div>
         </div>
+
+        {esPedido && (entregado || anulado) && (puedeDevolverDesdeVale || puedeSolicitarAnulacion || puedeResolverAnulacion) && (
+          <GestionEntregaVale
+            key={alerta.id}
+            valeId={alerta.id}
+            puedeDevolver={puedeDevolverDesdeVale}
+            puedeSolicitarAnulacion={puedeSolicitarAnulacion}
+            puedeResolver={puedeResolverAnulacion}
+            onGestionar={onGestionarVale}
+            onAnulado={onValeAnulado}
+            onRevision={onRevisionAnulacion}
+          />
+        )}
 
         {puedeGestionar && esPedido && solicitado && (
           <p style={{ color: '#90caf9', margin: '0 0 12px' }}>
@@ -4877,6 +4928,10 @@ function formatearNombreBodega(codigo = '') {
 
 function obtenerEstadoVisualPedidoBodega(pedido = {}) {
   const estado = String(pedido.estado_bodega || '').toLowerCase()
+
+  if (estado === 'anulado') {
+    return { etiqueta: 'Entrega anulada', color: '#ef9a9a', borde: '#b04646', fondo: '#3b1919' }
+  }
 
   if (estado === 'solicitado') {
     return {
