@@ -57,18 +57,26 @@ function construirFilas(pedidos, periodos, inventario, resumenMensual = []) {
     const indiceMes = periodos.indexOf(periodoNormalizado)
     if (indiceMes < 0) return
     const codigoLimpio = String(codigo || '').trim()
+    const codigoNormalizado = normalizar(codigoLimpio)
     const descripcionLimpia = String(descripcion || codigo || '').trim()
-    const coincidenciaInventario = inventarioPorClave.get(normalizar(codigoLimpio)) || inventarioPorClave.get(normalizar(descripcionLimpia))
+    const coincidenciaInventario = inventarioPorClave.get(codigoNormalizado) || inventarioPorClave.get(normalizar(descripcionLimpia))
     const materialInventario = coincidenciaInventario?.material
+    const saldo = materialInventario?.saldoFinal
+    const stock = codigoNormalizado && codigoNormalizado === normalizar(materialInventario?.codigo) &&
+      saldo != null && String(saldo).trim() !== '' && Number.isFinite(Number(saldo))
+      ? Number(saldo)
+      : null
     const clave = normalizar(materialInventario?.codigo || codigoLimpio || descripcionLimpia)
     if (!clave) return
     const fila = mapa.get(clave) || {
       codigo: materialInventario?.codigo || codigoLimpio,
       material: materialInventario?.descripcion || descripcionLimpia,
       unidad: materialInventario?.unidad || '',
+      stock: null,
       ordenInventario: coincidenciaInventario?.indice ?? Number.MAX_SAFE_INTEGER,
       consumosReales: [0, 0, 0],
     }
+    fila.stock ??= stock
     fila.consumosReales[indiceMes] += numero(cantidad)
     mapa.set(clave, fila)
   }
@@ -129,12 +137,16 @@ export default function ProyeccionMaterialesModal({
   periodos = [],
   periodosFuturos = [],
   inventario = [],
+  bodega,
+  planta,
   cargando = false,
   error = '',
   onActualizar,
   onCerrar,
 }) {
   const [busqueda, setBusqueda] = useState('')
+  const [exportando, setExportando] = useState(false)
+  const [errorExportacion, setErrorExportacion] = useState('')
   const filas = useMemo(
     () => construirFilas(pedidos, periodos, inventario, resumenMensual),
     [pedidos, periodos, inventario, resumenMensual]
@@ -149,6 +161,19 @@ export default function ProyeccionMaterialesModal({
         .filter((fila) => fila.categoria === 'pedido')
         .reduce((total, fila) => total + numero(fila.cantidad), 0)
     : pedidos.length
+
+  async function descargarExcel() {
+    setExportando(true)
+    setErrorExportacion('')
+    try {
+      await exportarProyeccionMaterialesExcel(filas, periodos, periodosFuturos, { bodega, planta })
+    } catch (error) {
+      console.error('No se pudo exportar la proyección de materiales', error)
+      setErrorExportacion('No se pudo generar el Excel. Vuelve a intentar la descarga.')
+    } finally {
+      setExportando(false)
+    }
+  }
 
   return (
     <div onClick={onCerrar} style={overlayStyle}>
@@ -181,15 +206,16 @@ export default function ProyeccionMaterialesModal({
           </button>
           <button
             type="button"
-            onClick={() => exportarProyeccionMaterialesExcel(filas, periodos, periodosFuturos)}
-            disabled={cargando || filas.length === 0}
+            onClick={descargarExcel}
+            disabled={cargando || exportando || filas.length === 0}
             style={{ ...buttonStyle, background: '#2e7d32' }}
           >
-            Descargar Excel
+            {exportando ? 'Generando Excel…' : 'Descargar Excel'}
           </button>
         </div>
 
         {error && <div style={errorStyle}>{error}</div>}
+        {errorExportacion && <div role="alert" style={errorStyle}>{errorExportacion}</div>}
         {cargando && filas.length === 0 ? (
           <p style={{ color: '#bbb' }}>Calculando proyección...</p>
         ) : filas.length === 0 ? (

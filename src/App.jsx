@@ -1067,6 +1067,7 @@ const bodegaActiva = perfil?.rol === 'admin' ? bodegaSeleccionadaAdmin : bodegaP
 const plantaPerfil = obtenerCodigoPlanta(perfil?.planta_asignada || PLANTA_BAYONA)
 const plantaActiva = perfil?.rol === 'admin' ? plantaSeleccionadaAdmin : plantaPerfil
 const nombreBodegaActiva = obtenerNombreBodega(bodegaActiva)
+const inventarioParaProyeccion = inventariosBodega.find((item) => item.id === inventarioBodegaSeleccionadoId) || inventariosBodega[0]
 const nombrePlantaActiva = obtenerNombrePlanta(plantaActiva)
 const configuracionPlantaActiva = obtenerConfiguracionPlanta(plantaActiva)
 const lineasPlantaActiva = configuracionPlantaActiva.lineas
@@ -9185,7 +9186,9 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     resumenMensual={resumenProyeccionMateriales}
     periodos={periodosProyeccionMateriales}
     periodosFuturos={periodosFuturosProyeccion}
-    inventario={(inventariosBodega.find((item) => item.id === inventarioBodegaSeleccionadoId) || inventariosBodega[0])?.items || []}
+    inventario={inventarioParaProyeccion?.items || []}
+    bodega={inventarioParaProyeccion ? obtenerNombreBodega(obtenerBodegaInventario(inventarioParaProyeccion) || bodegaActiva) : ''}
+    planta={nombrePlantaActiva}
     cargando={cargandoProyeccionMateriales}
     error={errorProyeccionMateriales}
     onActualizar={() => cargarProyeccionMateriales()}
