@@ -854,6 +854,9 @@ function BodegaModal({
           puedeSolicitarAnulacion={puedeOperarBodega}
           puedeResolverAnulacion={puedeSeleccionarBodega}
           onGestionarVale={onGestionarVale}
+          onEntregaCorregida={(items) => setAlertaBodegaSeleccionada((actual) => (
+            actual?.id === alertaBodegaSeleccionada.id ? { ...actual, items } : actual
+          ))}
           onRevisionAnulacion={() => setRevisionAnulaciones((actual) => actual + 1)}
           onValeAnulado={() => setAlertaBodegaSeleccionada((actual) => actual ? { ...actual, estado_bodega: 'anulado' } : actual)}
           onEditar={async (itemsEditados, datosValeEditados) => {
@@ -3203,6 +3206,7 @@ function DetalleSolicitudBodega({
   puedeSolicitarAnulacion,
   puedeResolverAnulacion,
   onGestionarVale,
+  onEntregaCorregida,
   onRevisionAnulacion,
   onValeAnulado,
   onEditar,
@@ -3229,6 +3233,10 @@ function DetalleSolicitudBodega({
   const [guardandoCambioMaterial, setGuardandoCambioMaterial] = useState(false)
   const [verificandoEntrega, setVerificandoEntrega] = useState(false)
   const [confirmarAprobacion, setConfirmarAprobacion] = useState(false)
+  const [errorCorreccion, setErrorCorreccion] = useState('')
+  const [revisionCorreccion, setRevisionCorreccion] = useState(0)
+  const [historialCorrecciones, setHistorialCorrecciones] = useState(null)
+  const [errorHistorialCorrecciones, setErrorHistorialCorrecciones] = useState('')
   const inputEscanerRef = useRef(null)
   const panelEscanerPedidoRef = useRef(null)
   const esPedido = alerta?.tipo_ingreso === 'pedido_app'
@@ -3242,6 +3250,9 @@ function DetalleSolicitudBodega({
     && !alerta.entrega_registrada && !alerta.tiene_devoluciones_vinculadas
     && ((!entregado && !denegado) || puedeEditarEntregados)
     && (!solicitado || puedeAprobar)
+  const puedeConsultarCorrecciones = puedeEditarEntregados && esPedido && (entregado || anulado) && alerta.entrega_registrada
+  const puedeCorregirEntrega = puedeConsultarCorrecciones && entregado
+    && !alerta.vale_origen_id && !alerta.tiene_devoluciones_vinculadas
   const fueModificadoPorBodega = tieneMarcaModificacionBodega(alerta.observacion)
   const itemsPedido = alerta.items || []
   const firmaItems = firmaItemsPedido(itemsPedido, materialesInventario)
@@ -3337,11 +3348,51 @@ function DetalleSolicitudBodega({
   }
 
   async function guardarEdicion() {
+    if (guardandoEdicion) return
+    if (puedeCorregirEntrega) {
+      if (!itemsEditados.every((item) => item.material_vale?.trim() && Number.isFinite(Number(item.cantidad)) && Number(item.cantidad) > 0)) {
+        setErrorCorreccion('Completa el código y una cantidad mayor a cero en cada material.')
+        return
+      }
+      if (!window.confirm('¿Guardar la corrección de entrega? Se ajustará el inventario y se registrará el cambio.')) return
+      setErrorCorreccion('')
+      setGuardandoEdicion(true)
+      try {
+        const resultado = await onGestionarVale('corregirEntrega', {
+          valeId: alerta.id,
+          itemsEsperados: itemsPedido.map(({ id, cantidad }) => ({ id, cantidad: Number(cantidad) })),
+          items: itemsEditados.map(({ material_vale, cantidad }) => ({ codigo: material_vale.trim(), cantidad: Number(cantidad) })),
+        })
+        onEntregaCorregida?.(resultado.items)
+        setHistorialCorrecciones(null)
+        setErrorHistorialCorrecciones('')
+        setRevisionCorreccion((actual) => actual + 1)
+        setEditando(false)
+      } catch (e) {
+        setErrorCorreccion(e.message || 'No se pudo corregir la entrega.')
+      } finally {
+        setGuardandoEdicion(false)
+      }
+      return
+    }
     setGuardandoEdicion(true)
     const resultado = await onEditar?.(itemsEditados.map(({ _uid, ...item }) => item))
     setGuardandoEdicion(false)
     if (resultado?.ok) setEditando(false)
     else setMensajeEscaner({ tipo: 'error', texto: resultado?.error || 'No se pudo guardar la modificación.' })
+  }
+
+  async function consultarCorrecciones() {
+    if (historialCorrecciones) {
+      setHistorialCorrecciones(null)
+      return
+    }
+    setErrorHistorialCorrecciones('')
+    try {
+      setHistorialCorrecciones(await onGestionarVale('listarCorreccionesEntrega', { valeId: alerta.id }))
+    } catch (e) {
+      setErrorHistorialCorrecciones(e.message)
+    }
   }
 
   async function guardarDatosVale() {
@@ -3643,9 +3694,9 @@ function DetalleSolicitudBodega({
                 <IconoCamaraBodega />
               </button>
             )}
-            {puedeEditarEstePedido && !editando && (
+            {(puedeEditarEstePedido || puedeCorregirEntrega) && !editando && (
               <button type="button" onClick={() => setEditando(true)} style={botonMiniAzul}>
-                {puedeGestionarEntrega ? 'Ajustar cantidades' : 'Editar'}
+                {puedeCorregirEntrega ? 'Corregir entrega' : puedeGestionarEntrega ? 'Ajustar cantidades' : 'Editar'}
               </button>
             )}
             <button type="button" onClick={onCerrar} style={botonMiniGris}>
@@ -3656,7 +3707,7 @@ function DetalleSolicitudBodega({
 
         {esPedido && (entregado || anulado) && (puedeDevolverDesdeVale || puedeSolicitarAnulacion || puedeResolverAnulacion) && (
           <GestionEntregaVale
-            key={alerta.id}
+            key={`${alerta.id}:${revisionCorreccion}`}
             valeId={alerta.id}
             puedeDevolver={puedeDevolverDesdeVale}
             puedeSolicitarAnulacion={puedeSolicitarAnulacion}
@@ -3665,6 +3716,23 @@ function DetalleSolicitudBodega({
             onAnulado={onValeAnulado}
             onRevision={onRevisionAnulacion}
           />
+        )}
+
+        {puedeConsultarCorrecciones && !editando && (
+          <section className="gestion-entrega-vale">
+            <button type="button" onClick={consultarCorrecciones} style={botonMiniGris}>
+              {historialCorrecciones ? 'Ocultar correcciones' : 'Historial de correcciones de entrega'}
+            </button>
+            {errorHistorialCorrecciones && <p role="alert">{errorHistorialCorrecciones}</p>}
+            {historialCorrecciones?.length === 0 && <p>No hay correcciones registradas.</p>}
+            {historialCorrecciones?.map((correccion) => (
+              <details key={correccion.id}>
+                <summary>{correccion.responsable} · {new Date(correccion.fecha).toLocaleString('es-CL', { timeZone: 'America/Santiago' })}</summary>
+                <p>Antes: {correccion.antes.map((item) => `${item.codigo || item.material}: ${formatearNumero(item.cantidad)}`).join(' · ')}</p>
+                <p>Después: {correccion.despues.map((item) => `${item.codigo || item.material}: ${formatearNumero(item.cantidad)}`).join(' · ')}</p>
+              </details>
+            ))}
+          </section>
         )}
 
         {puedeGestionar && esPedido && solicitado && (
@@ -4037,10 +4105,15 @@ function DetalleSolicitudBodega({
         <div className={puedeRevisarSolicitud && !editando ? 'bodega-acciones-revision' : undefined} style={accionesPanelStyle}>
           {editando && (
             <>
+              {puedeCorregirEntrega && errorCorreccion && <p role="alert" style={{ flexBasis: '100%', color: '#ff8a80' }}>{errorCorreccion}</p>}
               <button type="button" onClick={agregarItem} style={botonGris}>
                 + Agregar material
               </button>
-              <button type="button" onClick={() => setEditando(false)} style={botonMiniGris}>
+              <button type="button" disabled={guardandoEdicion} onClick={() => {
+                setEditando(false)
+                setErrorCorreccion('')
+                if (puedeCorregirEntrega) setItemsEditados(itemsPedido.map((item) => ({ ...item, _uid: item.id })))
+              }} style={botonMiniGris}>
                 Cancelar
               </button>
               <button
@@ -4053,7 +4126,7 @@ function DetalleSolicitudBodega({
                   cursor: guardandoEdicion ? 'not-allowed' : 'pointer',
                 }}
               >
-                {guardandoEdicion ? 'Guardando...' : 'Guardar edición'}
+                {guardandoEdicion ? 'Guardando...' : puedeCorregirEntrega ? 'Guardar corrección' : 'Guardar edición'}
               </button>
             </>
           )}

@@ -3060,17 +3060,30 @@ async function gestionarValeBodega(accion, datos = {}) {
     solicitarAnulacion: ['solicitar_anulacion_entrega_vale', { p_vale_id: datos.valeId, p_motivo: datos.motivo }],
     resolverAnulacion: ['resolver_anulacion_entrega_vale', { p_solicitud_id: datos.solicitudId, p_aprobar: datos.aprobar, p_motivo: datos.motivo }],
     listarAnulaciones: ['listar_anulaciones_entrega_pendientes', {}],
+    corregirEntrega: ['corregir_entrega_vale', {
+      p_vale_id: datos.valeId, p_items_esperados: datos.itemsEsperados, p_items: datos.items,
+    }],
+    listarCorreccionesEntrega: ['listar_correcciones_entrega_vale', { p_vale_id: datos.valeId }],
   }
   const [nombre, parametros] = operaciones[accion]
   const { data, error } = await supabase.rpc(nombre, parametros)
   if (error) {
     throw new Error(error.code === 'PGRST202'
-      ? 'Falta activar las devoluciones vinculadas y anulaciones en Supabase.'
+      ? (['corregirEntrega', 'listarCorreccionesEntrega'].includes(accion)
+        ? 'Falta activar la corrección de entregas en Supabase.'
+        : 'Falta activar las devoluciones vinculadas y anulaciones en Supabase.')
       : error.code === '23505' && accion === 'solicitarAnulacion'
         ? 'Ya existe una solicitud de anulación para este vale.'
         : error.message)
   }
-  if (accion === 'devolver') {
+  if (accion === 'corregirEntrega') {
+    const actualizar = (vales) => vales.map((vale) => vale.id === datos.valeId ? { ...vale, items: data.items } : vale)
+    setPedidosBodegaHoy(actualizar)
+    setHistorialValesBodega(actualizar)
+    setAlertasBodega(actualizar)
+    mostrarNotificacion('Entrega corregida. El inventario y el historial se actualizaron.')
+    void Promise.allSettled([cargarInventariosBodega(), cargarAlertasBodega(), recalcularResumenOperacionalPorFecha(data.fecha_entrega)])
+  } else if (accion === 'devolver') {
     mostrarNotificacion('Devolución solicitada. Bodega debe confirmar la recepción.')
   } else if (accion === 'solicitarAnulacion') {
     mostrarNotificacion('Anulación solicitada. El inventario no se modificó.')

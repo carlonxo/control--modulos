@@ -43,7 +43,8 @@ await db.exec(`
     ('${id(5)}','analista','Analista','rental');
   insert into bodega_inventarios(id,bodega) values ('${id(10)}','bayona'), ('${id(11)}','rental');
   insert into bodega_inventario_items(id,inventario_id,codigo_bodega,descripcion,saldo_final)
-    values ('${id(20)}','${id(10)}','CAB01','Cable',20), ('${id(21)}','${id(11)}','CAB01','Cable',20);
+    values ('${id(20)}','${id(10)}','CAB01','Cable',20), ('${id(21)}','${id(11)}','CAB01','Cable',20),
+           ('${id(22)}','${id(10)}','BOR02','Borne',10);
   insert into vales_bodega(id,bodega,serie,solicitante_id,solicitante_nombre,tipo_ingreso)
   select id, 'bayona','SERIE', '${id(1)}', 'Eléctrico', 'pedido_app'
   from (values ('${id(30)}'::uuid), ('${id(31)}'::uuid), ('${id(32)}'::uuid)) pedidos(id);
@@ -52,7 +53,7 @@ await db.exec(`
     ('${id(41)}','${id(31)}','CAB01','Cable',4), ('${id(42)}','${id(31)}','SIN','No descontado',8),
     ('${id(43)}','${id(32)}','CAB01','Cable',2);
 `)
-for (const archivo of ['supabase_vales_bodega_entrega.sql', 'supabase_devoluciones_bodega_recepcion.sql', 'supabase_vales_bodega_correlativo.sql', 'supabase_devoluciones_vinculadas_anulaciones.sql']) {
+for (const archivo of ['supabase_vales_bodega_entrega.sql', 'supabase_devoluciones_bodega_recepcion.sql', 'supabase_vales_bodega_correlativo.sql', 'supabase_devoluciones_vinculadas_anulaciones.sql', 'supabase_correccion_entrega_vale.sql']) {
   await db.exec(await readFile(new URL(`../${archivo}`, import.meta.url), 'utf8'))
 }
 
@@ -66,6 +67,10 @@ const devolver = (n, linea, cantidad) => escalar('select solicitar_devolucion_vi
   [id(n), 'Material sin uso', json([{ item_id: id(linea), cantidad }])])
 const anular = (n) => escalar('select solicitar_anulacion_entrega_vale($1,$2)', [id(n), 'El material nunca salió'])
 const resolver = (solicitud, aprobar) => escalar('select resolver_anulacion_entrega_vale($1,$2,$3)', [solicitud, aprobar, 'Recepción verificada'])
+const corregir = (vale, esperado, items) => escalar('select corregir_entrega_vale($1,$2,$3)', [id(vale), json(esperado), json(items)])
+const historial = (vale) => escalar('select listar_correcciones_entrega_vale($1)', [id(vale)])
+const saldoBorne = () => escalar('select saldo_final::int from bodega_inventario_items where id=$1', [id(22)])
+const original32 = [{ id: id(43), cantidad: 2 }]
 
 await rol(2)
 await entregar(30, 40, 5)
@@ -100,10 +105,14 @@ await rol(5)
 await assert.rejects(anular(32), /su bodega/)
 await rol(2)
 const anulacionRechazada = await anular(32)
+await assert.rejects(corregir(32, original32, [{ codigo: 'CAB01', cantidad: 5 }]), /Solo admin/)
+await assert.rejects(historial(32), /Solo admin/)
 await rol(1)
 await assert.rejects(devolver(31, 41, 1), /anulación pendiente/)
 await rol(3)
 assert.equal((await escalar('select listar_anulaciones_entrega_pendientes()')).length, 2)
+await assert.rejects(corregir(32, original32, [{ codigo: 'CAB01', cantidad: 5 }]), /no se puede corregir/)
+await assert.rejects(corregir(30, [{ id: id(40), cantidad: 5 }], [{ codigo: 'CAB01', cantidad: 5 }]), /no se puede corregir/)
 await resolver(anulacionRechazada, false)
 assert.equal(await saldo(), 11)
 await resolver(anulacion, true)
@@ -123,5 +132,28 @@ assert.equal(await saldo(), 18)
 await rol(1)
 assert.equal((await escalar('select consultar_gestion_vale_bodega($1)', [id(30)])).items[0].recibido, 5)
 await assert.rejects(devolver(30, 40, 1), /supera/)
+
+await rol(3)
+await assert.rejects(corregir(32, original32, [{ codigo: 'NO-EXISTE', cantidad: 1 }]), /no existe/)
+await assert.rejects(corregir(32, original32, [{ codigo: 'CAB01', cantidad: 2 }]), /No hay cambios/)
+await assert.rejects(corregir(32, original32, [{ codigo: 'BOR02', cantidad: 100 }]), /Stock insuficiente/)
+assert.equal(await saldo(), 18, 'Si una línea falla, también se deshacen los ajustes anteriores')
+assert.equal(await saldoBorne(), 10)
+assert.deepEqual(await historial(32), [])
+const correccion = await corregir(32, original32, [{ codigo: 'bor02', cantidad: 3 }])
+assert.equal(correccion.items[0].material_vale, 'BOR02')
+assert.equal(await saldo(), 20)
+assert.equal(await saldoBorne(), 7)
+const [cambio] = await historial(32)
+assert.equal(cambio.responsable, 'Admin')
+assert.equal(cambio.antes[0].cantidad, 2)
+assert.equal(cambio.despues[0].cantidad, 3)
+await assert.rejects(corregir(32, original32, [{ codigo: 'CAB01', cantidad: 5 }]), /Otro usuario cambió/)
+await rol(2)
+const anularCorregido = await anular(32)
+await rol(3)
+await resolver(anularCorregido, true)
+assert.equal(await saldoBorne(), 10, 'La anulación revierte el descuento corregido')
+assert.equal(await saldo(), 20)
 await db.close()
-console.log('Devolución parcial y total, recepción idempotente, roles y reversión exacta verificados.')
+console.log('Devoluciones, anulaciones y corrección de entrega con inventario atómico e historial verificados.')
