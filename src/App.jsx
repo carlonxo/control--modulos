@@ -79,6 +79,7 @@ import {
   guardarValeBodega as guardarValeBodegaSupabase,
   actualizarItemsValeBodega as actualizarItemsValeBodegaSupabase,
   actualizarDatosValeBodega as actualizarDatosValeBodegaSupabase,
+  ajustarCantidadesValePendiente,
   entregarPedidoBodegaTransaccional,
   recepcionarDevolucionBodegaTransaccional,
 } from './services/valesBodegaService'
@@ -4827,29 +4828,13 @@ async function guardarDevolucionBodegaConMateriales(datosDevolucion, materialesD
 
 async function entregarSolicitudBodega(alerta, opcionesEntrega = {}) {
   if (!puedeEntregarPedidosBodega || !alerta?.id) return false
-
-  // La edición de materiales reemplaza las filas del detalle y, por lo tanto,
-  // también sus identificadores. Volvemos a leer el pedido antes de preparar
-  // la entrega para no intentar confirmar una copia anterior abierta en pantalla.
-  const { vale: pedidoVigente, error: errorPedidoVigente } = await cargarValeBodegaPorIdSupabase({
-    supabase,
-    id: alerta.id,
-    conservarDetalleOriginal: true,
-  })
-  if (errorPedidoVigente || !pedidoVigente) {
-    mostrarNotificacion(
-      'No se pudo verificar la versión actual del pedido. No se descontó inventario. ' +
-      (errorPedidoVigente?.message || 'Vuelve a intentarlo.')
-    )
+  const { pedidoVigente, confirmaciones, sinEscaneo = false, descontarTodo = false } = opcionesEntrega
+  if (pedidoVigente?.id !== alerta.id || !Array.isArray(confirmaciones)
+    || (sinEscaneo ? confirmaciones.length > 0 || descontarTodo : confirmaciones.length === 0)) {
+    mostrarNotificacion('Verifica el pedido y revisa el modo de entrega antes de cerrar el vale.')
     return false
   }
-
-  if (String(pedidoVigente.estado_bodega || '').toLowerCase() === 'entregado') {
-    mostrarNotificacion('Este pedido ya fue marcado como entregado')
-    return true
-  }
-
-  const bodegaSolicitud = obtenerBodegaDesdeObservacion(pedidoVigente.observacion)
+  const bodegaSolicitud = normalizarBodega(pedidoVigente.bodega) || obtenerBodegaDesdeObservacion(pedidoVigente.observacion)
   const inventarioActual = bodegaSolicitud
     ? inventariosBodega.find((item) => obtenerBodegaInventario(item) === bodegaSolicitud)
     : inventariosBodega.find((item) => item.id === inventarioBodegaSeleccionadoId) || inventariosBodega[0]
@@ -4863,82 +4848,16 @@ async function entregarSolicitudBodega(alerta, opcionesEntrega = {}) {
     return false
   }
 
-  const itemsSolicitud = pedidoVigente.items || []
-  if (itemsSolicitud.length === 0) {
-    mostrarNotificacion('La solicitud no tiene materiales para descontar')
-    return false
-  }
-
-  const actualizacionesPorItem = {}
-  const itemsSinDescuento = []
-
-  for (const itemSolicitud of itemsSolicitud) {
-    const codigoSolicitud = String(itemSolicitud.material_vale || '').trim()
-    const nombreSolicitud = itemSolicitud.material_balance || itemSolicitud.material_vale || ''
-
-    if (!esCodigoBodegaDescontable(codigoSolicitud)) {
-      itemsSinDescuento.push(nombreSolicitud || codigoSolicitud || 'Material sin código')
-      continue
-    }
-
-    const itemInventario = buscarItemInventarioParaVale(inventarioActual, itemSolicitud)
-
-    if (!itemInventario?.id) {
-      itemsSinDescuento.push(`${nombreSolicitud || codigoSolicitud || 'Material'} (no encontrado en inventario)`)
-      continue
-    }
-
-    const cantidad = Number(itemSolicitud.cantidad || 0)
-    if (cantidad <= 0) continue
-
-    const clave = itemInventario.id
-    actualizacionesPorItem[clave] = actualizacionesPorItem[clave] || {
-      itemInventario,
-      cantidad: 0,
-      nombres: new Set(),
-      itemsVale: [],
-    }
-    actualizacionesPorItem[clave].cantidad += cantidad
-    actualizacionesPorItem[clave].nombres.add(nombreSolicitud)
-    actualizacionesPorItem[clave].itemsVale.push({
-      id: itemSolicitud.id,
-      cantidad,
-    })
-  }
-
-  const actualizaciones = Object.values(actualizacionesPorItem).flatMap((actualizacion) => {
-    const saldoActual = Number(actualizacion.itemInventario.saldoFinal || 0)
-    const cantidad = Number(actualizacion.cantidad || 0)
-    if (cantidad > saldoActual) {
-      itemsSinDescuento.push(`${[...actualizacion.nombres][0] || actualizacion.itemInventario.descripcion} (stock insuficiente: ${saldoActual.toLocaleString('es-CL')})`)
-      return []
-    }
-    return [{
-      itemInventario: actualizacion.itemInventario,
-      cantidad,
-      nuevoSaldoFinal: saldoActual - cantidad,
-      nuevasSalidas: Number(actualizacion.itemInventario.salidas || 0) + cantidad,
-      itemsVale: actualizacion.itemsVale,
-    }]
-  })
-
-  if (itemsSinDescuento.length > 0 || !opcionesEntrega?.omitirConfirmacion) {
-    const mensajeConfirmacion = itemsSinDescuento.length > 0
-      ? `¿Confirmar pedido entregado y descontar material del inventario?\n\n` +
-        `Estos ítems quedarán en el pedido/vale, pero no descuentan stock:\n- ${itemsSinDescuento.join('\n- ')}`
-      : '¿Confirmar pedido entregado y descontar material del inventario?'
-    const confirmado = window.confirm(mensajeConfirmacion)
-    if (!confirmado) return false
-  }
-
   setEntregandoSolicitudBodega(true)
 
   const { data: resultadoEntrega, error: errorEntrega } = await entregarPedidoBodegaTransaccional({
     supabase,
     valeId: pedidoVigente.id,
     inventarioId: inventarioActual.id,
-    actualizaciones,
-    itemsEsperados: itemsSolicitud,
+    confirmaciones,
+    sinEscaneo,
+    descontarTodo,
+    itemsEsperados: pedidoVigente.items,
   })
 
   setEntregandoSolicitudBodega(false)
@@ -4952,7 +4871,7 @@ async function entregarSolicitudBodega(alerta, opcionesEntrega = {}) {
       pedidoModificado
         ? `El pedido no coincide con el detalle guardado. Se conservó el inventario sin cambios. Detalle: ${detalle.replace(/^.*PEDIDO_MODIFICADO:\s*/i, '')}`
         : funcionNoInstalada
-          ? 'Falta instalar la entrega segura en Supabase. Ejecuta el archivo supabase_vales_bodega_entrega.sql antes de usar esta versión.'
+          ? 'Falta activar en Supabase la entrega por cantidades confirmadas.'
           : `No se pudo entregar el pedido. No se aplicó ningún descuento. Detalle: ${detalle}`
     )
     await cargarAlertasBodega()
@@ -4968,23 +4887,23 @@ async function entregarSolicitudBodega(alerta, opcionesEntrega = {}) {
   mostrarNotificacion(
     resultadoEntrega.ya_entregado
       ? 'Este pedido ya había sido entregado; no se volvió a descontar inventario.'
-      : itemsSinDescuento.length > 0
-        ? `Pedido entregado. Se omitieron ${itemsSinDescuento.length} ítems sin stock/inventario.`
-        : 'Pedido entregado y descontado del inventario'
+      : sinEscaneo ? 'Vale cerrado sin escaneo. Se descontaron las cantidades del vale.'
+        : descontarTodo ? 'Vale cerrado. Se descontaron todas las cantidades del vale.'
+          : 'Vale cerrado. Solo se descontaron las cantidades escaneadas.'
   )
   setPedidosBodegaHoy((actuales) => actuales.map((vale) => (
     vale.id === pedidoVigente.id
-      ? { ...vale, ...datosEntrega }
+      ? { ...vale, ...datosEntrega, items: resultadoEntrega.items || vale.items }
       : vale
   )))
   setAlertasBodega((actuales) => actuales.filter((vale) => vale.id !== pedidoVigente.id))
+  setHistorialValesBodega((actuales) => actuales.map((vale) => vale.id === pedidoVigente.id
+    ? { ...vale, ...datosEntrega, items: resultadoEntrega.items || vale.items }
+    : vale))
   if (datosEntrega.fecha_entrega_bodega) {
     await recalcularResumenOperacionalPorFecha(datosEntrega.fecha_entrega_bodega)
   }
-  await refrescarItemsInventarioBodega({
-    inventarioId: inventarioActual.id,
-    ids: actualizaciones.map((item) => item.itemInventario.id),
-  })
+  await cargarInventariosBodega()
   await cargarAlertasBodega()
   return true
 }
@@ -5340,6 +5259,15 @@ async function editarSolicitudBodega(alerta, itemsEditados, datosValeEditados = 
       }
     : alerta
 
+  const originales = new Map((alerta.items || []).map((item) => [item.id, item]))
+  const soloAjustaCantidades = editaMateriales && !editaDatosVale && puedeEntregarPedidosBodega
+    && String(alerta.estado_bodega || '').toLowerCase() === 'pendiente'
+    && items.length === originales.size && items.every((item) => {
+      const original = originales.get(item.id)
+      return item.id && original
+        && item.material_vale === String(original.material_vale || original.material_balance || '').trim()
+        && item.material_balance === String(original.material_balance || original.material_vale || '').trim()
+    })
   const resultadoEdicion = editaDatosVale && !editaMateriales
     ? await actualizarDatosValeBodegaSupabase({
         supabase,
@@ -5347,7 +5275,9 @@ async function editarSolicitudBodega(alerta, itemsEditados, datosValeEditados = 
         serie: valeEditado.serie,
         observacion: valeEditado.observacion,
       })
-    : await actualizarItemsValeBodegaSupabase({
+    : soloAjustaCantidades
+      ? await ajustarCantidadesValePendiente({ supabase, vale: alerta, items })
+      : await actualizarItemsValeBodegaSupabase({
         supabase,
         vale: valeEditado,
         items,
@@ -9339,7 +9269,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     onActualizarAlertasBodega={cargarAlertasBodega}
     onConsumirAlertaInicial={() => setAlertaBodegaInicialId('')}
     onActualizarPedidoBodega={async (id) => {
-      const { vale, error } = await cargarValeBodegaPorIdSupabase({ supabase, id })
+      const { vale, error } = await cargarValeBodegaPorIdSupabase({ supabase, id, conservarDetalleOriginal: true })
       if (error) console.error('No se pudo actualizar el pedido abierto', error)
       if (vale?.tipo_ingreso === 'pedido_app' && !esSolicitudCerradaBodega(vale) && esSolicitudPendienteRevisionBodega(vale)) {
         return { ...vale, estado_bodega: 'solicitado' }

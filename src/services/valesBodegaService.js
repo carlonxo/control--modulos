@@ -1,32 +1,40 @@
-export async function entregarPedidoBodegaTransaccional({
-  supabase,
-  valeId,
-  inventarioId,
-  actualizaciones = [],
-  itemsEsperados = [],
-}) {
-  if (!valeId) return { data: null, error: new Error('Falta el pedido que se debe entregar') }
-  if (!inventarioId) return { data: null, error: new Error('Falta el inventario que se debe descontar') }
-
-  const descuentos = (actualizaciones || []).map((actualizacion) => ({
-    inventario_item_id: actualizacion?.itemInventario?.id || actualizacion?.inventarioItemId || '',
-    vale_item_ids: (actualizacion?.itemsVale || [])
-      .map((item) => item?.id)
-      .filter(Boolean),
-  }))
-
-  const detalleEsperado = (itemsEsperados || []).map((item) => ({
+function detalleEsperadoPedido(items = []) {
+  return items.map((item) => ({
     id: item.id,
     cantidad: Number(item.cantidad || 0),
     material_vale: String(item.material_vale || ''),
     material_balance: String(item.material_balance || ''),
   }))
+}
 
-  const { data, error } = await supabase.rpc('entregar_pedido_bodega', {
+export async function ajustarCantidadesValePendiente({ supabase, vale, items }) {
+  const { data, error } = await supabase.rpc('ajustar_cantidades_vale_pendiente', {
+    p_vale_id: vale.id,
+    p_items_esperados: detalleEsperadoPedido(vale.items),
+    p_cantidades: items.map(({ id, cantidad }) => ({ id, cantidad })),
+  })
+  return { items: data, error }
+}
+
+export async function entregarPedidoBodegaTransaccional({
+  supabase,
+  valeId,
+  inventarioId,
+  confirmaciones = [],
+  sinEscaneo = false,
+  descontarTodo = false,
+  itemsEsperados = [],
+}) {
+  if (!valeId) return { data: null, error: new Error('Falta el pedido que se debe entregar') }
+  if (!inventarioId) return { data: null, error: new Error('Falta el inventario que se debe descontar') }
+
+  const { data, error } = await supabase.rpc('entregar_vale_cantidades_confirmadas', {
     p_vale_id: valeId,
     p_inventario_id: inventarioId,
-    p_actualizaciones: descuentos,
-    p_items_esperados: detalleEsperado,
+    p_confirmaciones: confirmaciones,
+    p_sin_escaneo: sinEscaneo,
+    p_descontar_todo: descontarTodo,
+    p_items_esperados: detalleEsperadoPedido(itemsEsperados),
   })
 
   return { data, error }

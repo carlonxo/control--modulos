@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import EscanerCamaraBodega from './EscanerCamaraBodega'
 import GestionEntregaVale, { PanelAnulacionesPendientes } from './GestionEntregaVale'
+import { resumirCorreccionEntrega } from '../utils/correccionesEntrega'
+import { agruparDetalleEntrega, cantidadEntrega, distribuirConfirmacionesEntrega } from '../utils/entregaConfirmada'
 import { etiquetaNumeroValeBodega } from '../utils/numeroValeBodega'
 
 let contadorFilasEdicionPedido = 0
@@ -3232,6 +3234,9 @@ function DetalleSolicitudBodega({
   const [indiceCambioMaterial, setIndiceCambioMaterial] = useState(null)
   const [guardandoCambioMaterial, setGuardandoCambioMaterial] = useState(false)
   const [verificandoEntrega, setVerificandoEntrega] = useState(false)
+  const [opcionesCierre, setOpcionesCierre] = useState(null)
+  const dialogoCierreRef = useRef(null)
+  const tituloCierreId = useId()
   const [confirmarAprobacion, setConfirmarAprobacion] = useState(false)
   const [errorCorreccion, setErrorCorreccion] = useState('')
   const [revisionCorreccion, setRevisionCorreccion] = useState(0)
@@ -3266,7 +3271,7 @@ function DetalleSolicitudBodega({
   const estadoVisualDevolucion = obtenerEstadoVisualDevolucionBodega(alerta)
   const nombreAprobador = obtenerNombreAprobadorPedido(alerta)
   const resumenEscaneo = calcularResumenEscaneoPedido(itemsPedido, cantidadesEscaneadas, materialesInventario)
-  const pedidoEscaneadoCompleto = resumenEscaneo.every((fila) => !fila.requiereEscaneo || fila.escaneado >= fila.cantidad)
+  const hayLecturas = resumenEscaneo.some((fila) => fila.escaneado > 0)
 
   useEffect(() => {
     const anterior = pedidoObservadoRef.current
@@ -3293,19 +3298,24 @@ function DetalleSolicitudBodega({
       return conciliadas
     })
     if (esOtroPedido) setMensajeEscaner(null)
-    else setMensajeEscaner({ tipo: 'info', texto: 'El pedido fue modificado. Se conservaron las lecturas de los materiales vigentes; revisa las cantidades antes de entregar.' })
+    else setMensajeEscaner({ tipo: 'info', texto: 'El pedido cambió. Revisa las lecturas de los materiales que siguen en el vale.' })
     setIndiceCambioMaterial(null)
     setAjusteEscaneoPendiente(null)
   }, [alerta?.id, firmaItems, itemsPedido, materialesInventario])
 
   useEffect(() => {
-    if (!requiereEscaneo || ajusteEscaneoPendiente || mostrarCamaraEscaner || window.matchMedia('(pointer: coarse)').matches) return undefined
+    if (!requiereEscaneo || ajusteEscaneoPendiente || mostrarCamaraEscaner || opcionesCierre || window.matchMedia('(pointer: coarse)').matches) return undefined
 
     const enfocar = () => inputEscanerRef.current?.focus()
     enfocar()
     const intervalo = setInterval(enfocar, 1500)
     return () => clearInterval(intervalo)
-  }, [requiereEscaneo, ajusteEscaneoPendiente, mostrarCamaraEscaner])
+  }, [requiereEscaneo, ajusteEscaneoPendiente, mostrarCamaraEscaner, opcionesCierre])
+
+  useEffect(() => {
+    const dialogo = dialogoCierreRef.current
+    if (dialogo && !dialogo.open) dialogo.showModal()
+  }, [opcionesCierre])
 
   useEffect(() => {
     if (!requiereEscaneo) setMostrarCamaraEscaner(false)
@@ -3417,7 +3427,7 @@ function DetalleSolicitudBodega({
   }
 
   async function procesarEscaneo(valor, { desdeCamara = false } = {}) {
-    if (!requiereEscaneo || entregando || verificandoEntrega || ajusteEscaneoPendiente || guardandoAjusteEscaneo || guardandoCambioMaterial) return
+    if (!requiereEscaneo || entregando || verificandoEntrega || opcionesCierre || ajusteEscaneoPendiente || guardandoAjusteEscaneo || guardandoCambioMaterial) return
     const { cantidad, codigo } = desdeCamara
       ? { cantidad: 1, codigo: valor }
       : interpretarLecturaEscaner(valor)
@@ -3442,12 +3452,15 @@ function DetalleSolicitudBodega({
 
     const clave = claveItemEscaneoPedido(itemPedido, materialesInventario)
     const filaResumen = resumenEscaneo.find((fila) => fila.clave === clave)
+    if (!filaResumen?.catalogado) {
+      setMensajeEscaner({ tipo: 'error', texto: 'Este material del vale no tiene un código interno válido. Corrígelo antes de confirmar unidades.' })
+      return
+    }
     const solicitado = Number(filaResumen?.cantidad || itemPedido.cantidad || 0)
     const escaneadoActual = Number(cantidadesEscaneadas[clave] || 0)
     const cantidadPorEscaneo = Number(materialResuelto.cantidadPorEscaneo || 1)
     const cantidadTotal = cantidad * cantidadPorEscaneo
-    const nuevoTotal = escaneadoActual + cantidadTotal
-
+    const nuevoTotal = cantidadEntrega(escaneadoActual + cantidadTotal)
     if (nuevoTotal > solicitado) {
       setAjusteEscaneoPendiente({
         clave,
@@ -3491,11 +3504,10 @@ function DetalleSolicitudBodega({
         return
       }
 
-      const itemsActualizados = itemsPedido.map((item) => (
-        claveItemEscaneoPedido(item, materialesInventario) === ajuste.clave
-          ? { ...item, cantidad: ajuste.nuevoTotal }
-          : item
-      ))
+      const indiceAjuste = itemsPedido.findIndex((item) => claveItemEscaneoPedido(item, materialesInventario) === ajuste.clave)
+      const itemsActualizados = itemsPedido.map((item, i) => i === indiceAjuste
+        ? { ...item, cantidad: cantidadEntrega(Number(item.cantidad) + ajuste.nuevoTotal - ajuste.solicitado) }
+        : item)
       const resultado = await onEditar?.(itemsActualizados)
       if (!resultado?.ok) {
         setMensajeEscaner({ tipo: 'error', texto: `No se pudo ajustar el pedido: ${resultado?.error || 'Inténtalo nuevamente.'}` })
@@ -3520,7 +3532,7 @@ function DetalleSolicitudBodega({
   }
 
   async function entregarPedidoActual() {
-    if (entregado || denegado || entregando || verificandoEntrega || editando || mostrarCamaraEscaner || guardandoCambioMaterial || cambioMaterialActivo || ajusteEscaneoPendiente || guardandoAjusteEscaneo) return
+    if (entregado || denegado || entregando || verificandoEntrega || opcionesCierre || editando || mostrarCamaraEscaner || guardandoCambioMaterial || cambioMaterialActivo || ajusteEscaneoPendiente || guardandoAjusteEscaneo) return
 
     setVerificandoEntrega(true)
     let pedidoActual = null
@@ -3541,16 +3553,40 @@ function DetalleSolicitudBodega({
       return
     }
 
-    if (requiereEscaneo && !pedidoEscaneadoCompleto) {
-      const confirmar = window.confirm(
-        'Hay materiales pendientes de lectura por código de barras. ¿Deseas marcar el pedido como entregado de todas formas?'
-      )
-      if (!confirmar) return
+    const obtenerClave = (item) => claveItemEscaneoPedido(item, materialesInventario)
+    let confirmaciones
+    try {
+      confirmaciones = distribuirConfirmacionesEntrega(pedidoActual.items || [], obtenerClave, cantidadesEscaneadas)
+    } catch (error) {
+      setMensajeEscaner({ tipo: 'error', texto: error.message })
+      return
     }
-
-    onEntregar?.({
-      omitirConfirmacion: requiereEscaneo && pedidoEscaneadoCompleto,
+    if (!confirmaciones.length) {
+      if (hayLecturas || !pedidoActual.items?.length) {
+        setMensajeEscaner({ tipo: 'error', texto: 'No se pudieron verificar las cantidades. Revisa el vale antes de entregarlo.' })
+        return
+      }
+      if (!window.confirm('No se registró ningún escaneo. Se entregarán y descontarán todas las cantidades que figuran en el vale. Si entregaste menos, usa Ajustar cantidades primero. ¿Entregar sin escaneo?')) return
+      await onEntregar?.({ pedidoVigente: pedidoActual, confirmaciones, sinEscaneo: true })
+      return
+    }
+    setOpcionesCierre({
+      pedidoVigente: pedidoActual,
+      confirmaciones,
+      diferencias: resumenEscaneo.filter((fila) => fila.escaneado < fila.cantidad),
     })
+  }
+
+  async function confirmarCierre(descontarTodo) {
+    if (!opcionesCierre || entregando || verificandoEntrega) return
+    const { pedidoVigente, confirmaciones } = opcionesCierre
+    setOpcionesCierre(null)
+    setVerificandoEntrega(true)
+    try {
+      await onEntregar?.({ pedidoVigente, confirmaciones, descontarTodo })
+    } finally {
+      setVerificandoEntrega(false)
+    }
   }
 
   async function cambiarMaterialPorEscaneo(indice, materialResuelto) {
@@ -3725,13 +3761,23 @@ function DetalleSolicitudBodega({
             </button>
             {errorHistorialCorrecciones && <p role="alert">{errorHistorialCorrecciones}</p>}
             {historialCorrecciones?.length === 0 && <p>No hay correcciones registradas.</p>}
-            {historialCorrecciones?.map((correccion) => (
-              <details key={correccion.id}>
-                <summary>{correccion.responsable} · {new Date(correccion.fecha).toLocaleString('es-CL', { timeZone: 'America/Santiago' })}</summary>
-                <p>Antes: {correccion.antes.map((item) => `${item.codigo || item.material}: ${formatearNumero(item.cantidad)}`).join(' · ')}</p>
-                <p>Después: {correccion.despues.map((item) => `${item.codigo || item.material}: ${formatearNumero(item.cantidad)}`).join(' · ')}</p>
-              </details>
-            ))}
+            {historialCorrecciones?.map((correccion) => {
+              const cambios = resumirCorreccionEntrega(correccion.antes, correccion.despues)
+              return (
+                <details key={correccion.id}>
+                  <summary>{correccion.responsable} · {new Date(correccion.fecha).toLocaleString('es-CL', { timeZone: 'America/Santiago' })}</summary>
+                  {cambios.length ? (
+                    <ul style={{ margin: '6px 0 2px', paddingInlineStart: '22px' }}>
+                      {cambios.map((item) => (
+                        <li key={item.clave} title={item.codigo || undefined}>
+                          {item.material}: <strong style={{ whiteSpace: 'nowrap' }}>{formatearNumero(item.antes)} → {formatearNumero(item.despues)}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p>No hay cambios de cantidad en esta corrección.</p>}
+                </details>
+              )
+            })}
           </section>
         )}
 
@@ -3853,6 +3899,7 @@ function DetalleSolicitudBodega({
               <small style={{ color: '#bbb' }}>
                 Puedes escanear directo. La cantidad se calcula como multiplicador × cantidad por escaneo. Ej: 3*código.
               </small>
+              <small style={{ color: '#bbb' }}>Al cerrar podrás elegir si descuentas solo lo escaneado o todo el vale.</small>
               {cambioMaterialActivo && (
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <small style={{ color: '#ffcc80', fontWeight: 900 }}>
@@ -3973,6 +4020,7 @@ function DetalleSolicitudBodega({
                 const filaEscaneo = requiereEscaneo
                   ? resumenEscaneo.find((fila) => fila.clave === claveItemEscaneoPedido(item, materialesInventario))
                   : null
+                const escaneado = filaEscaneo?.escaneado || 0
                 return (
                   <tr key={item._uid || item.id || indice}>
                     <td style={{ ...tdStyle, width: '190px' }}>
@@ -4038,7 +4086,7 @@ function DetalleSolicitudBodega({
                         <input
                           type="number"
                           min="0"
-                          step="1"
+                          step="any"
                           value={item.cantidad}
                           onChange={(e) => cambiarItem(indice, 'cantidad', e.target.value)}
                           style={{ ...inputTablaStyle, textAlign: 'right' }}
@@ -4076,12 +4124,12 @@ function DetalleSolicitudBodega({
                           width: '150px',
                           textAlign: 'right',
                           fontWeight: 900,
-                          color: !filaEscaneo?.requiereEscaneo || Number(filaEscaneo?.escaneado || 0) >= Number(filaEscaneo?.cantidad || 0) ? '#66bb6a' : '#ffcc80',
+                          color: escaneado >= filaEscaneo?.cantidad ? '#66bb6a' : '#ffcc80',
                         }}
                       >
-                        {filaEscaneo?.requiereEscaneo
-                          ? `${formatearNumero(filaEscaneo?.escaneado || 0)} / ${formatearNumero(filaEscaneo?.cantidad || item.cantidad || 0)}`
-                          : 'No requiere'}
+                        {filaEscaneo?.catalogado
+                          ? `${formatearNumero(escaneado)} / ${formatearNumero(filaEscaneo.cantidad)}`
+                          : 'Sin código de inventario'}
                       </td>
                     )}
                     {editando && (
@@ -4179,7 +4227,7 @@ function DetalleSolicitudBodega({
               </button>
               <button
                 type="button"
-                disabled={entregando || verificandoEntrega || entregado || denegado || editando || mostrarCamaraEscaner || guardandoCambioMaterial || cambioMaterialActivo || Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo}
+                disabled={!itemsPedido.length || entregando || verificandoEntrega || entregado || denegado || editando || mostrarCamaraEscaner || guardandoCambioMaterial || cambioMaterialActivo || Boolean(ajusteEscaneoPendiente) || guardandoAjusteEscaneo}
                 onClick={entregarPedidoActual}
                 style={{
                   ...botonVerde,
@@ -4187,7 +4235,7 @@ function DetalleSolicitudBodega({
                   cursor: entregando || verificandoEntrega || entregado || denegado || editando || guardandoCambioMaterial || cambioMaterialActivo || ajusteEscaneoPendiente || guardandoAjusteEscaneo ? 'not-allowed' : 'pointer',
                 }}
               >
-                {denegado ? 'Pedido denegado' : entregado ? 'Pedido ya entregado' : entregando ? 'Descontando...' : verificandoEntrega ? 'Verificando...' : 'Pedido entregado'}
+                {denegado ? 'Pedido denegado' : entregado ? 'Pedido ya entregado' : entregando ? 'Descontando...' : verificandoEntrega ? 'Verificando...' : hayLecturas ? 'Cerrar vale' : 'Entregar sin escaneo'}
               </button>
             </>
           )}
@@ -4207,6 +4255,32 @@ function DetalleSolicitudBodega({
           )}
         </div>
       </div>
+      {opcionesCierre && (
+        <dialog ref={dialogoCierreRef} aria-labelledby={tituloCierreId}
+          onCancel={(evento) => { evento.preventDefault(); setOpcionesCierre(null) }}
+          style={{ ...modalDetalleBodegaStyle, width: 'min(560px, calc(100% - 24px))' }}
+        >
+          <h3 id={tituloCierreId} style={{ marginTop: 0 }}>¿Qué quieres descontar?</h3>
+          <p>Ambas opciones cierran el vale. Si eliges solo lo escaneado, el resto no se descuenta ni queda pendiente.</p>
+          {opcionesCierre.diferencias.length > 0 ? (
+            <>
+              <small>Materiales con diferencia · Escaneado / Total del vale</small>
+              <ul style={{ maxHeight: '30dvh', overflowY: 'auto', paddingInlineStart: '20px' }}>
+                {opcionesCierre.diferencias.map((fila) => (
+                  <li key={fila.clave}>
+                    {fila.material}: <strong style={{ whiteSpace: 'nowrap' }}>{formatearNumero(fila.escaneado)} / {formatearNumero(fila.cantidad)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : <p>Las cantidades escaneadas coinciden con todo el vale.</p>}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <button type="button" onClick={() => confirmarCierre(false)} style={botonVerde}>Descontar solo lo escaneado</button>
+            <button type="button" onClick={() => confirmarCierre(true)} style={botonMiniAzul}>Descontar todo el vale</button>
+            <button type="button" onClick={() => setOpcionesCierre(null)} style={botonMiniGris} autoFocus>Cancelar</button>
+          </div>
+        </dialog>
+      )}
     </div>
   )
 }
@@ -4306,10 +4380,9 @@ function firmaItemsPedido(items = [], materialesInventario = []) {
 
 function conciliarEscaneosPedido(escaneos = {}, items = [], materialesInventario = []) {
   const siguientes = {}
-  for (const item of items) {
-    const clave = claveItemEscaneoPedido(item, materialesInventario)
+  for (const { clave, cantidad } of agruparDetalleEntrega(items, (item) => claveItemEscaneoPedido(item, materialesInventario))) {
     const escaneado = Number(escaneos[clave] || 0)
-    const solicitado = Number(item.cantidad || 0)
+    const solicitado = cantidad
     if (clave && escaneado > 0 && solicitado > 0) {
       siguientes[clave] = Math.min(escaneado, solicitado)
     }
@@ -4349,21 +4422,16 @@ function limpiarEscaneosPedido(id) {
 }
 
 function calcularResumenEscaneoPedido(itemsPedido = [], cantidadesEscaneadas = {}, materialesInventario = []) {
-  return itemsPedido.map((item) => {
-    const clave = claveItemEscaneoPedido(item, materialesInventario)
-    const codigo = obtenerCodigoMaterialPedido(item, materialesInventario)
+  const codigosInventario = new Set(materialesInventario.map((material) => normalizarBusqueda(material.codigo)).filter(Boolean))
+  return agruparDetalleEntrega(itemsPedido, (item) => claveItemEscaneoPedido(item, materialesInventario)).map(({ clave, item, cantidad }) => {
     return {
       clave,
-      cantidad: Number(item.cantidad || 0),
+      cantidad,
+      material: item.material_balance || item.material_vale || '',
       escaneado: Number(cantidadesEscaneadas[clave] || 0),
-      requiereEscaneo: esCodigoEscaneable(codigo),
+      catalogado: codigosInventario.has(normalizarBusqueda(item.material_vale)),
     }
   })
-}
-
-function esCodigoEscaneable(codigo) {
-  const limpio = String(codigo || '').trim()
-  return Boolean(limpio && limpio !== '-' && normalizarBusqueda(limpio) !== 'sin codigo')
 }
 
 function obtenerSugerenciasMateriales(texto, materialesInventario = []) {

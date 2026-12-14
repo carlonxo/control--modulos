@@ -155,5 +155,103 @@ await rol(3)
 await resolver(anularCorregido, true)
 assert.equal(await saldoBorne(), 10, 'La anulación revierte el descuento corregido')
 assert.equal(await saldo(), 20)
+
+await db.exec('reset role')
+await db.exec(await readFile(new URL('../supabase_entrega_vale_cantidades_confirmadas.sql', import.meta.url), 'utf8'))
+await db.exec(`
+  insert into vales_bodega(id,bodega,serie,solicitante_id,solicitante_nombre,tipo_ingreso)
+  select id, 'bayona','SERIE', '${id(1)}', 'Eléctrico', 'pedido_app'
+  from (values ('${id(50)}'::uuid), ('${id(51)}'::uuid), ('${id(52)}'::uuid), ('${id(53)}'::uuid)) pedidos(id);
+  insert into vales_bodega_items(id,vale_id,material_vale,material_balance,cantidad) values
+    ('${id(60)}','${id(50)}','CAB01','Cable',4),
+    ('${id(61)}','${id(50)}','BOR02','Borne',12),
+    ('${id(62)}','${id(50)}','SIN','Artículo no confirmado',3),
+    ('${id(63)}','${id(51)}','SIN','Sin código de inventario',2),
+    ('${id(64)}','${id(52)}','CAB01','Cable',4),
+    ('${id(65)}','${id(53)}','CAB01','Cable',4),
+    ('${id(66)}','${id(53)}','BOR02','Borne',2);
+`)
+const detalleEsperado = (vale) => sql('select id, cantidad, material_vale, material_balance from vales_bodega_items where vale_id = $1 order by id', [id(vale)])
+const entregarConfirmado = (vale, esperado, confirmaciones) => escalar('select entregar_vale_cantidades_confirmadas($1,$2,$3,$4)', [
+  id(vale), id(10), json(esperado), json(confirmaciones),
+])
+const entregarSinEscaneo = (vale, esperado, confirmaciones = []) => escalar('select entregar_vale_cantidades_confirmadas($1,$2,$3,$4,true)', [
+  id(vale), id(10), json(esperado), json(confirmaciones),
+])
+const entregarCompleto = (vale, esperado, confirmaciones) => escalar('select entregar_vale_cantidades_confirmadas($1,$2,$3,$4,false,true)', [
+  id(vale), id(10), json(esperado), json(confirmaciones),
+])
+const esperado = await detalleEsperado(50)
+const confirmado = [{ id: id(60), escaneado: 3 }, { id: id(61), escaneado: 2 }]
+const ajustar = (actual, cantidad) => escalar('select ajustar_cantidades_vale_pendiente($1,$2,$3)', [
+  id(50), json(actual), json([{ id: id(60), cantidad }]),
+])
+await rol(1)
+await assert.rejects(entregarConfirmado(50, esperado, confirmado), /No tienes permiso/)
+await rol(5)
+await assert.rejects(entregarConfirmado(50, esperado, confirmado), /No tienes permiso/)
+await assert.rejects(ajustar(esperado, 5), /No tienes permiso/)
+await rol(2)
+const ajustado = await ajustar(esperado, 5)
+assert.equal(ajustado.find((item) => item.id === id(60)).cantidad, 5)
+assert.equal(await saldo(), 20, 'Ajustar el pedido pendiente no descuenta stock')
+await assert.rejects(ajustar(esperado, 6), /PEDIDO_MODIFICADO/)
+await ajustar(await detalleEsperado(50), 4)
+await assert.rejects(entregar(50, 60, 4), /permission denied/)
+await assert.rejects(sql("update vales_bodega set estado_bodega = 'entregado' where id = $1", [id(50)]), /cantidades confirmadas/)
+await assert.rejects(entregarConfirmado(50, esperado, []), /Confirma al menos/)
+await assert.rejects(entregarSinEscaneo(50, esperado, confirmado), /Si hay lecturas/)
+await assert.rejects(entregarConfirmado(50, esperado, [confirmado[0], confirmado[0]]), /no son válidas/)
+await assert.rejects(entregarConfirmado(50, esperado, [{ id: id(60), escaneado: 2, manual: 1 }]), /solo admite cantidades escaneadas/)
+await assert.rejects(entregarConfirmado(50, esperado, [{ id: id(60), escaneado: 5 }]), /superan/)
+await assert.rejects(entregarConfirmado(50, esperado.slice(0, 2), confirmado), /PEDIDO_MODIFICADO/)
+await assert.rejects(entregarConfirmado(51, await detalleEsperado(51), [{ id: id(63), escaneado: 1 }]), /código interno/)
+await assert.rejects(entregarConfirmado(50, esperado, [confirmado[0], { id: id(61), escaneado: 11 }]), /Stock insuficiente/)
+assert.equal(await saldo(), 20, 'Si la segunda línea falla, se revierte el primer descuento')
+assert.equal(await saldoBorne(), 10)
+assert.deepEqual(await detalleEsperado(50), esperado, 'Una entrega fallida no cambia el detalle solicitado')
+const entregaReal = await entregarConfirmado(50, esperado, confirmado)
+assert.equal(entregaReal.estado_bodega, 'entregado')
+assert.deepEqual(entregaReal.items.map(({ id, cantidad }) => [id, cantidad]), [[id(60), 3], [id(61), 2]])
+assert.equal(await saldo(), 17)
+assert.equal(await saldoBorne(), 8)
+assert.equal((await entregarConfirmado(50, esperado, confirmado)).ya_entregado, true)
+assert.equal(await saldo(), 17, 'Reintentar no vuelve a descontar')
+const anulacionEntregaReal = await anular(50)
+await rol(3)
+await resolver(anulacionEntregaReal, true)
+assert.equal(await saldo(), 20)
+assert.equal(await saldoBorne(), 10, 'Una anulación repone solo lo confirmado')
+await rol(2)
+const antesDeAjustar = await detalleEsperado(52)
+await escalar('select ajustar_cantidades_vale_pendiente($1,$2,$3)', [id(52), json(antesDeAjustar), json([{ id: id(64), cantidad: 3 }])])
+assert.equal(await saldo(), 20)
+await assert.rejects(entregarSinEscaneo(52, antesDeAjustar), /PEDIDO_MODIFICADO/)
+const ajustadoSinEscaneo = await detalleEsperado(52)
+const cierreSinEscaneo = await entregarSinEscaneo(52, ajustadoSinEscaneo)
+assert.equal(cierreSinEscaneo.items[0].cantidad, 3)
+assert.equal(await saldo(), 17)
+assert.equal((await entregarSinEscaneo(52, ajustadoSinEscaneo)).ya_entregado, true)
+assert.equal(await saldo(), 17)
+const esperadoCompleto = await detalleEsperado(53)
+const lecturasParciales = [{ id: id(65), escaneado: 3 }]
+await assert.rejects(entregarCompleto(53, esperadoCompleto, []), /Confirma al menos/)
+const cierreCompleto = await entregarCompleto(53, esperadoCompleto, lecturasParciales)
+assert.deepEqual(cierreCompleto.items.map(({ id, cantidad }) => [id, cantidad]), [[id(65), 4], [id(66), 2]])
+assert.equal(await saldo(), 13, 'Con descuento completo, se descuentan 4 aunque se escanearon 3')
+assert.equal(await saldoBorne(), 8, 'Se incluye el material del vale que no tuvo lecturas')
+const anularCompleto = await anular(53)
+await rol(3)
+await resolver(anularCompleto, true)
+assert.equal(await saldo(), 17)
+assert.equal(await saldoBorne(), 10)
+await db.exec('reset role')
+await db.exec(await readFile(new URL('../supabase_entrega_vale_cantidades_confirmadas.sql', import.meta.url), 'utf8'))
+assert.deepEqual(await escalar('select detalle_confirmado from confirmaciones_entrega_vale where vale_id = $1', [id(50)]), confirmado)
+assert.equal(await escalar('select modo_entrega from confirmaciones_entrega_vale where vale_id = $1', [id(52)]), 'sin_escaneo')
+assert.equal(await escalar('select modo_entrega from confirmaciones_entrega_vale where vale_id = $1', [id(53)]), 'vale_completo')
+assert.deepEqual(await escalar('select detalle_confirmado from confirmaciones_entrega_vale where vale_id = $1', [id(53)]), [
+  { id: id(65), cantidad: 4, escaneado: 3 }, { id: id(66), cantidad: 2, escaneado: 0 },
+])
 await db.close()
-console.log('Devoluciones, anulaciones y corrección de entrega con inventario atómico e historial verificados.')
+console.log('Verificados: cierre por cantidades confirmadas, stock, reintentos, correcciones, devoluciones y anulaciones.')
