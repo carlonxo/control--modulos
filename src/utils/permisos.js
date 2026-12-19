@@ -21,6 +21,7 @@ const permisosPorAccion = {
   verBodega: ['admin', 'supervisor', 'analista', 'operador', 'bodega', 'electrico', 'visor'],
   verProyeccionMateriales: ['admin', 'supervisor', 'analista', 'operador', 'bodega', 'visor'],
   exportarInventarioBodega: ['admin', 'analista', 'bodega'],
+  consultarMermasBodega: ['admin', 'analista', 'bodega', 'operador', 'visor'],
   administrarBodega: ['admin'],
   verPedidosBodegaHoy: ['admin', 'supervisor', 'operador', 'analista', 'bodega', 'visor'],
   editarPedidosBodega: ['admin', 'operador', 'analista', 'bodega'],

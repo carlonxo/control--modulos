@@ -284,17 +284,50 @@ export async function cargarProximoNumeroMermaBodega({ supabase }) {
 export async function cargarMermasInventarioBodega({
   supabase,
   bodega,
-  limite = 100,
+  cursor = null,
 }) {
-  const { data, error } = await supabase
+  const tamanoPagina = 50
+  let consulta = supabase
     .from('bodega_mermas')
     .select('*')
     .eq('bodega', normalizarBodegaInventario(bodega) || 'bayona')
     .order('fecha', { ascending: false })
-    .order('creado_en', { ascending: false })
-    .limit(limite)
+    .order('id', { ascending: false })
+    .limit(tamanoPagina + 1)
 
-  return { mermas: data || [], error }
+  if (cursor) {
+    consulta = consulta.or(`fecha.lt.${cursor.fecha},and(fecha.eq.${cursor.fecha},id.lt.${cursor.id})`)
+  }
+  const { data, error } = await consulta
+  const mermas = (data || []).slice(0, tamanoPagina)
+  const ultima = mermas.at(-1)
+  const siguiente = data?.length > tamanoPagina ? { id: ultima.id, fecha: ultima.fecha } : null
+  return { mermas, siguiente, error }
+}
+
+export async function cargarMermasParaInforme({ supabase, bodega, inicio, fin }) {
+  const bodegaNormalizada = normalizarBodegaInventario(bodega)
+  if (!bodegaNormalizada || !inicio || !fin || inicio >= fin) {
+    return { mermas: [], error: new Error('Selecciona una bodega y un período válidos.') }
+  }
+  const mermas = []
+  let ultimoId
+  // El informe consulta todo el período, independientemente de la página visible.
+  while (true) {
+    let consulta = supabase.from('bodega_mermas')
+      .select('id, fecha, codigo_bodega, descripcion, unidad, cantidad, motivo')
+      .eq('bodega', bodegaNormalizada)
+      .gte('fecha', inicio)
+      .lt('fecha', fin)
+      .order('id', { ascending: true })
+      .limit(500)
+    if (ultimoId) consulta = consulta.gt('id', ultimoId)
+    const { data, error } = await consulta
+    if (error) return { mermas: [], error }
+    if (!data?.length) return { mermas, error: null }
+    mermas.push(...data)
+    ultimoId = data.at(-1).id
+  }
 }
 
 function normalizarInventarioBodegaDesdeSupabase(inventario = {}) {

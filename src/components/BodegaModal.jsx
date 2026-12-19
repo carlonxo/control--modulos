@@ -1,10 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import EscanerCamaraBodega from './EscanerCamaraBodega'
 import GestionEntregaVale, { PanelAnulacionesPendientes } from './GestionEntregaVale'
 import { resumirCorreccionEntrega } from '../utils/correccionesEntrega'
 import { agruparDetalleEntrega, cantidadEntrega, distribuirConfirmacionesEntrega } from '../utils/entregaConfirmada'
 import { etiquetaNumeroValeBodega } from '../utils/numeroValeBodega'
+import { fechaActualParaInformeMermas, obtenerRangoInformeMermas } from '../utils/periodosInformeMermas'
 
 let contadorFilasEdicionPedido = 0
 
@@ -61,8 +62,6 @@ function BodegaModal({
   guardandoCorreccionInventario = false,
   historialCorreccionesInventario = [],
   cargandoHistorialCorreccionesInventario = false,
-  mermasInventario = [],
-  cargandoMermasInventario = false,
   guardandoMermaInventario = false,
   proximoNumeroMerma = '',
   cargandoProximoNumeroMerma = false,
@@ -73,6 +72,7 @@ function BodegaModal({
   recepcionandoDevolucionBodega,
   recepcionandoTraspasoBodega,
   puedeExportarInventario,
+  puedeConsultarMermas,
   alertasBodega = [],
   alertaInicialId = '',
   pedidosBodegaHoy = [],
@@ -114,7 +114,9 @@ function BodegaModal({
   onCorregirInventario,
   onActualizarHistorialCorreccionesInventario,
   onEliminarItemInventario,
-  onActualizarMermasInventario,
+  onCargarPaginaMermas,
+  onCerrarVistaMermas,
+  onDescargarInformeMermas,
   onRegistrarMermaInventario,
   onActualizarProximoNumeroMerma,
   onGuardarSalida,
@@ -253,6 +255,7 @@ function BodegaModal({
       setMostrarRecepcionarMaterial(false)
       onActualizarHistorialCorreccionesInventario?.()
     }
+    if (seccion === 'mermas') setMostrarMermaInventario(false)
 
     const abrirHistorial = seccion === 'historial-vales'
     if (Boolean(mostrarHistorialValesBodega) !== abrirHistorial) {
@@ -712,6 +715,7 @@ function BodegaModal({
     setMaterialesMerma([{ ...filaMovimientoVacia }])
   }
 
+  const mostrarVistaMermas = seccionInicial?.nombre === 'mermas' && puedeConsultarMermas
   return (
     <div
       className="bodega-modal-overlay bodega-modal-overlay-con-menu"
@@ -746,6 +750,15 @@ function BodegaModal({
           padding: '24px',
         }}
       >
+      {mostrarVistaMermas ? (
+        <PanelHistorialMermas
+          nombreBodega={nombreBodegaActiva}
+          onCargarPagina={onCargarPaginaMermas}
+          onDescargarInforme={onDescargarInformeMermas}
+          onCerrar={onCerrarVistaMermas}
+        />
+      ) : (
+      <>
       {(puedeSeleccionarBodega || !modoSoloBodega) && (
         <div style={{ display: 'flex', justifyContent: puedeSeleccionarBodega ? 'space-between' : 'flex-end', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end', marginBottom: '18px' }}>
           {puedeSeleccionarBodega && (
@@ -1199,7 +1212,6 @@ function BodegaModal({
                     setMostrarRecepcionarMaterial(false)
                     cerrarPanelesResumenBodega()
                     if (abrir) {
-                      onActualizarMermasInventario?.()
                       onActualizarProximoNumeroMerma?.()
                     }
                   }}
@@ -1512,14 +1524,6 @@ function BodegaModal({
             />
           )}
 
-          {mostrarMermaInventario && (puedeAdministrar || puedeOperarBodega) && (
-            <PanelHistorialMermas
-              mermas={mermasInventario}
-              cargando={cargandoMermasInventario}
-              onActualizar={onActualizarMermasInventario}
-            />
-          )}
-
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: mostrarCorreccionInventario ? '850px' : '760px' }}>
               <thead>
@@ -1609,6 +1613,8 @@ function BodegaModal({
             </div>
           )}
         </>
+      )}
+      </>
       )}
       </div>
     </div>
@@ -1886,23 +1892,121 @@ function PanelMermaInventario({
   )
 }
 
-function PanelHistorialMermas({ mermas = [], cargando, onActualizar }) {
+function PanelHistorialMermas({ nombreBodega, onCargarPagina, onDescargarInforme, onCerrar }) {
+  const [cursores, setCursores] = useState([null])
+  const [revision, setRevision] = useState(0)
+  const [resultado, setResultado] = useState({ mermas: [], siguiente: null, cargando: true, error: '' })
+  const { mermas, siguiente, cargando, error } = resultado
+  const cargarPagina = useEffectEvent((cursor) => onCargarPagina(cursor))
+  const cursor = cursores.at(-1)
+  useEffect(() => {
+    let vigente = true
+    cargarPagina(cursor).then((pagina) => {
+      if (vigente) setResultado({ ...pagina, cargando: false, error: '' })
+    }).catch(() => {
+      if (vigente) setResultado({ mermas: [], siguiente: null, cargando: false, error: 'No se pudo cargar el historial de mermas.' })
+    })
+    return () => { vigente = false }
+  }, [cursor, revision])
+
+  function cambiarPagina(nuevosCursores) {
+    setResultado({ mermas: [], siguiente: null, cargando: true, error: '' })
+    setCursores(nuevosCursores)
+    setRevision((actual) => actual + 1)
+  }
+
+  const [periodo, setPeriodo] = useState('semanal')
+  const [valores, setValores] = useState(() => {
+    const hoy = fechaActualParaInformeMermas()
+    return { semanal: hoy, mensual: hoy.slice(0, 7), anual: hoy.slice(0, 4) }
+  })
+  const [descargando, setDescargando] = useState(false)
+  const [mensajeInforme, setMensajeInforme] = useState('')
+  const [errorInforme, setErrorInforme] = useState('')
+  const rango = obtenerRangoInformeMermas(periodo, valores[periodo])
+
+  async function descargar(evento) {
+    evento.preventDefault()
+    if (!rango || descargando) return
+    setErrorInforme('')
+    setMensajeInforme('')
+    setDescargando(true)
+    try {
+      const descargado = await onDescargarInforme(periodo, rango)
+      if (!descargado) setMensajeInforme('No hay mermas registradas en este período.')
+    } catch {
+      setErrorInforme('No se pudo descargar el informe. Vuelve a intentarlo.')
+    } finally {
+      setDescargando(false)
+    }
+  }
+
   return (
-    <details open style={{ marginBottom: '14px', padding: '12px', border: '1px solid #694033', borderRadius: '9px', background: '#211713' }}>
-      <summary style={{ color: '#ffab91', fontWeight: 900, cursor: 'pointer' }}>
-        Historial de mermas ({mermas.length})
-      </summary>
+    <section style={{ marginBottom: '14px', padding: '16px', border: '1px solid #694033', borderRadius: '9px', background: '#211713' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px' }}>
+        <div>
+          <h2 style={{ color: '#ffab91', margin: 0 }}>Historial de mermas</h2>
+          <p style={{ color: '#ddd', margin: '5px 0 0' }}>{nombreBodega}</p>
+        </div>
+        <button type="button" onClick={onCerrar} style={botonMiniGris}>Volver a bodega</button>
+      </div>
+      {onDescargarInforme && (
+        <form onSubmit={descargar} style={{ marginTop: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: '8px' }}>
+            <label style={{ display: 'grid', gap: '4px' }}>
+              Informe
+              <select value={periodo} disabled={descargando} style={inputStyle} onChange={(evento) => {
+                setPeriodo(evento.target.value)
+                setMensajeInforme('')
+                setErrorInforme('')
+              }}>
+                <option value="semanal">Semanal</option>
+                <option value="mensual">Mensual</option>
+                <option value="anual">Anual</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: '4px' }}>
+              {periodo === 'semanal' ? 'Fecha dentro de la semana' : periodo === 'mensual' ? 'Mes' : 'Año'}
+              <input
+                key={periodo}
+                type={periodo === 'semanal' ? 'date' : periodo === 'mensual' ? 'month' : 'number'}
+                min={periodo === 'anual' ? 1000 : undefined}
+                max={periodo === 'anual' ? 9998 : undefined}
+                value={valores[periodo]}
+                disabled={descargando}
+                required
+                style={inputStyle}
+                onChange={(evento) => {
+                  setValores({ ...valores, [periodo]: evento.target.value })
+                  setMensajeInforme('')
+                  setErrorInforme('')
+                }}
+              />
+            </label>
+            <button type="submit" disabled={descargando || !rango} style={botonMiniAzul}>
+              {descargando ? 'Preparando informe…' : 'Descargar informe Excel'}
+            </button>
+          </div>
+          {rango && <small>{formatearFechaMerma(rango.inicio)} al {formatearFechaMerma(rango.ultimoDia)}</small>}
+          {mensajeInforme && <p role="status">{mensajeInforme}</p>}
+          {errorInforme && <p role="alert" style={{ color: '#ffab91' }}>{errorInforme}</p>}
+        </form>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '10px 0' }}>
-        <button type="button" onClick={onActualizar} disabled={cargando} style={botonMiniGris}>
+        <button type="button" onClick={() => cambiarPagina([null])} disabled={cargando} style={botonMiniGris}>
           {cargando ? 'Actualizando...' : 'Actualizar historial'}
         </button>
       </div>
       {cargando ? (
-        <p style={{ color: '#ccc' }}>Cargando mermas...</p>
+        <p role="status" style={{ color: '#ccc' }}>Cargando mermas...</p>
+      ) : error ? (
+        <p role="alert" style={{ color: '#ffab91' }}>{error}</p>
       ) : mermas.length === 0 ? (
-        <p style={{ color: '#bbb', marginBottom: 0 }}>Aún no existen mermas registradas para esta bodega.</p>
+        <p style={{ color: '#bbb', marginBottom: 0 }}>{cursores.length === 1
+          ? 'Aún no existen mermas registradas para esta bodega.'
+          : 'No hay más registros. Puedes volver a la página anterior.'}</p>
       ) : (
-        <div style={{ overflowX: 'auto', maxHeight: '320px', overflowY: 'auto' }}>
+        <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '900px' }}>
             <thead>
               <tr style={{ background: '#3a2923' }}>
@@ -1933,7 +2037,14 @@ function PanelHistorialMermas({ mermas = [], cargando, onActualizar }) {
           </table>
         </div>
       )}
-    </details>
+      {(cursores.length > 1 || siguiente) && (
+        <nav aria-label="Páginas del historial de mermas" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '12px' }}>
+          <button type="button" onClick={() => cambiarPagina(cursores.slice(0, -1))} disabled={cargando || cursores.length === 1} style={botonMiniGris}>‹ Anterior</button>
+          <span>Página {cursores.length}</span>
+          <button type="button" onClick={() => cambiarPagina([...cursores, siguiente])} disabled={cargando || !siguiente} style={botonMiniGris}>Siguiente ›</button>
+        </nav>
+      )}
+    </section>
   )
 }
 

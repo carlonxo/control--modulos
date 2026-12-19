@@ -46,7 +46,7 @@ using (
       and (
         lower(btrim(coalesce(perfil.rol, ''))) = 'admin'
         or (
-          lower(btrim(coalesce(perfil.rol, ''))) in ('bodega', 'analista')
+          lower(btrim(coalesce(perfil.rol, ''))) in ('bodega', 'analista', 'operador', 'visor')
           and replace(
             regexp_replace(lower(btrim(coalesce(perfil.bodega_asignada, ''))), '^bodega[[:space:]]+', ''),
             'montana',

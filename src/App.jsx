@@ -46,6 +46,7 @@ import {
 import {
   cargarHistorialCorreccionesInventarioBodega as cargarHistorialCorreccionesInventarioBodegaSupabase,
   cargarMermasInventarioBodega as cargarMermasInventarioBodegaSupabase,
+  cargarMermasParaInforme,
   cargarProximoNumeroMermaBodega as cargarProximoNumeroMermaBodegaSupabase,
   cargarItemsInventarioBodega as cargarItemsInventarioBodegaSupabase,
   cargarInventariosBodega as cargarInventariosBodegaSupabase,
@@ -971,8 +972,6 @@ const [cargandoProximoNumeroRecepcion, setCargandoProximoNumeroRecepcion] = useS
 const [guardandoCorreccionInventario, setGuardandoCorreccionInventario] = useState(false)
 const [historialCorreccionesInventario, setHistorialCorreccionesInventario] = useState([])
 const [cargandoHistorialCorreccionesInventario, setCargandoHistorialCorreccionesInventario] = useState(false)
-const [mermasInventarioBodega, setMermasInventarioBodega] = useState([])
-const [cargandoMermasInventario, setCargandoMermasInventario] = useState(false)
 const [guardandoMermaInventario, setGuardandoMermaInventario] = useState(false)
 const [proximoNumeroMermaBodega, setProximoNumeroMermaBodega] = useState('')
 const [cargandoProximoNumeroMerma, setCargandoProximoNumeroMerma] = useState(false)
@@ -1044,6 +1043,7 @@ const puedeVerValesBodega = tienePermiso(perfil?.rol, 'verValesBodega')
 const puedeVerBodega = tienePermiso(perfil?.rol, 'verBodega')
 const puedeVerProyeccionMateriales = tienePermiso(perfil?.rol, 'verProyeccionMateriales')
 const puedeExportarInventarioBodega = tienePermiso(perfil?.rol, 'exportarInventarioBodega')
+const puedeConsultarMermasBodega = tienePermiso(perfil?.rol, 'consultarMermasBodega')
 const puedeAdministrarBodega = tienePermiso(perfil?.rol, 'administrarBodega')
 const puedeVerPedidosBodegaHoy = tienePermiso(perfil?.rol, 'verPedidosBodegaHoy')
 const puedeEditarPedidosBodega = tienePermiso(perfil?.rol, 'editarPedidosBodega')
@@ -1159,7 +1159,6 @@ function cambiarBodegaActivaAdmin(nuevaBodega, permitirNueva = false) {
   setHistorialValesBodega([])
   setRecepcionesBodega([])
   setDespachosBodega([])
-  setMermasInventarioBodega([])
   setHistorialCorreccionesInventario([])
   setCodigosBarraBodega([])
   setSolicitudMaterialBodegaInicial(null)
@@ -4011,7 +4010,8 @@ async function buscarMaterialesBodega(texto, soloConStock = false) {
 
 async function abrirBodega({ abrirSolicitudMaterial = false, datosSolicitud = null, seccion = null, alertaId = '' } = {}) {
   if (!puedeVerBodega) return
-  const esSeccionAlternable = ['historial-vales', 'historial-correcciones', 'codigos-barra', 'mis-pedidos'].includes(seccion)
+  if (seccion === 'mermas' && !puedeConsultarMermasBodega) return
+  const esSeccionAlternable = ['historial-vales', 'mermas', 'historial-correcciones', 'codigos-barra', 'mis-pedidos'].includes(seccion)
   const seccionSiguiente = esSeccionAlternable && seccionBodegaInicial?.nombre === seccion
     ? ''
     : seccion
@@ -4029,6 +4029,7 @@ async function abrirBodega({ abrirSolicitudMaterial = false, datosSolicitud = nu
     })
   }
   setMostrarBodega(true)
+  if (seccionSiguiente === 'mermas') return
   await cargarSolicitantesValesBodega()
   await cargarInventariosBodega()
   await cargarAlertasBodega()
@@ -4360,23 +4361,22 @@ async function eliminarItemInventarioBodega(item) {
   return true
 }
 
-async function cargarMermasInventarioBodega() {
-  setCargandoMermasInventario(true)
-  const { mermas, error } = await cargarMermasInventarioBodegaSupabase({
-    supabase,
-    bodega: bodegaActiva,
-    limite: 100,
-  })
-  setCargandoMermasInventario(false)
+async function cargarPaginaMermasBodega(cursor) {
+  if (!puedeConsultarMermasBodega) throw new Error('No tienes permiso para consultar las mermas.')
+  const { error, ...pagina } = await cargarMermasInventarioBodegaSupabase({ supabase, bodega: bodegaActiva, cursor })
+  if (error) throw error
+  return pagina
+}
 
-  if (error) {
-    setMermasInventarioBodega([])
-    mostrarNotificacion('No se pudo cargar el historial de mermas: ' + error.message)
-    return []
-  }
+async function descargarInformeMermas(periodo, rango) {
+  if (!puedeConsultarMermasBodega) throw new Error('No tienes permiso para descargar este informe.')
+  const { mermas, error } = await cargarMermasParaInforme({ supabase, bodega: bodegaActiva, ...rango })
+  if (error) throw error
+  if (!mermas.length) return false
 
-  setMermasInventarioBodega(mermas)
-  return mermas
+  const { descargarInformeMermasExcel } = await import('./services/informeMermasExcel')
+  await descargarInformeMermasExcel(mermas, { bodega: nombreBodegaActiva, planta: nombrePlantaActiva, periodo, ...rango })
+  return true
 }
 
 async function cargarProximoNumeroMermaBodega() {
@@ -4487,13 +4487,10 @@ async function registrarMermaInventarioBodega(merma, filas = []) {
     return false
   }
 
-  await Promise.all([
-    refrescarItemsInventarioBodega({
-      inventarioId: inventarioActual.id,
-      ids: items.map((item) => item.material.id),
-    }),
-    cargarMermasInventarioBodega(),
-  ])
+  await refrescarItemsInventarioBodega({
+    inventarioId: inventarioActual.id,
+    ids: items.map((item) => item.material.id),
+  })
   mostrarNotificacion(
     `Merma N° ${data?.numero_documento || '-'} registrada: ${items.length} material(es) descontados del inventario`
   )
@@ -7240,6 +7237,15 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       onClick: () => abrirBodega({ seccion: 'historial-vales' }),
     },
     {
+      id: 'bodega-mermas',
+      etiqueta: 'Mermas',
+      icono: '−',
+      nivel: 1,
+      visible: (mostrarBodega || esRolBodega) && puedeConsultarMermasBodega,
+      activo: seccionBodegaInicial?.nombre === 'mermas',
+      onClick: () => abrirBodega({ seccion: 'mermas' }),
+    },
+    {
       id: 'bodega-historial-correcciones',
       etiqueta: 'Historial correcciones',
       icono: '\u270E',
@@ -7338,7 +7344,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     || opcionesActivas.find((item) => !esPanelTablero(item))
     || opcionesActivas.find(esPanelTablero)
   const tituloVistaActual = vistaActual?.id === 'bodega'
-    ? nombreBodegaActiva
+    ? (seccionBodegaInicial?.nombre === 'mermas' && puedeConsultarMermasBodega ? 'Mermas' : nombreBodegaActiva)
     : vistaActual?.etiqueta || 'Control modular'
 
   const actividadGlobalVisible = Boolean(
@@ -9174,8 +9180,6 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     guardandoCorreccionInventario={guardandoCorreccionInventario}
     historialCorreccionesInventario={historialCorreccionesInventario}
     cargandoHistorialCorreccionesInventario={cargandoHistorialCorreccionesInventario}
-    mermasInventario={mermasInventarioBodega}
-    cargandoMermasInventario={cargandoMermasInventario}
     guardandoMermaInventario={guardandoMermaInventario}
     proximoNumeroMerma={proximoNumeroMermaBodega}
     cargandoProximoNumeroMerma={cargandoProximoNumeroMerma}
@@ -9186,6 +9190,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     recepcionandoDevolucionBodega={recepcionandoDevolucionBodega}
     recepcionandoTraspasoBodega={recepcionandoTraspasoBodega}
     puedeExportarInventario={puedeExportarInventarioBodega}
+    puedeConsultarMermas={puedeConsultarMermasBodega}
     alertasBodega={alertasBodega}
     alertaInicialId={alertaBodegaInicialId}
     pedidosBodegaHoy={pedidosBodegaHoy}
@@ -9225,7 +9230,9 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     onCorregirInventario={corregirInventarioBodega}
     onActualizarHistorialCorreccionesInventario={cargarHistorialCorreccionesInventarioBodega}
     onEliminarItemInventario={eliminarItemInventarioBodega}
-    onActualizarMermasInventario={cargarMermasInventarioBodega}
+    onCargarPaginaMermas={cargarPaginaMermasBodega}
+    onCerrarVistaMermas={() => setSeccionBodegaInicial({ nombre: '', id: Date.now() })}
+    onDescargarInformeMermas={puedeConsultarMermasBodega ? descargarInformeMermas : undefined}
     onRegistrarMermaInventario={registrarMermaInventarioBodega}
     onActualizarProximoNumeroMerma={cargarProximoNumeroMermaBodega}
     onGuardarSalida={guardarDespachoBodega}
