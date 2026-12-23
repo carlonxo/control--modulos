@@ -9,6 +9,7 @@ import FormularioDatosModulo from './components/FormularioDatosModulo'
 import VistaElectricoModulo from './components/VistaElectricoModulo'
 import FormularioElectrico from './components/FormularioElectrico'
 import BotonesModalModulo from './components/BotonesModalModulo'
+import MaterialSolicitadoSerieModal from './components/MaterialSolicitadoSerieModal'
 import ResumenMaterialesModal from './components/ResumenMaterialesModal'
 import EditorMaterialesModal from './components/EditorMaterialesModal'
 import SolicitadoVsCobradoModal from './components/SolicitadoVsCobradoModal'
@@ -849,6 +850,7 @@ const [rolSolicitante, setRolSolicitante] = useState('')
 const [formulariosElectricos, setFormulariosElectricos] = useState({})
 const [materialesEditados, setMaterialesEditados] = useState({})
 const [mostrarResumenMateriales, setMostrarResumenMateriales] = useState(false)
+const [mostrarMaterialSolicitadoSerie, setMostrarMaterialSolicitadoSerie] = useState(false)
 const [mostrarEditorMateriales, setMostrarEditorMateriales] = useState(false)
 const [cargandoMateriales, setCargandoMateriales] = useState(false)
 const [mostrarSolicitadoVsCobrado, setMostrarSolicitadoVsCobrado] = useState(false)
@@ -1578,6 +1580,7 @@ function cerrarVentanasEmergentes({ conservarModulo = false, conservarListadoPro
   if (!conservarListadoProtocolos) setMostrarProtocolosMensuales(false)
   const bloqueoCierreMateriales = mostrarEditorMateriales && hayMaterialesPendientes() && !forzarCerrarMateriales
   setMostrarResumenMateriales(false)
+  setMostrarMaterialSolicitadoSerie(false)
   setMostrarSolicitadoVsCobrado(false)
   if (bloqueoCierreMateriales) {
     mostrarNotificacion('Hay materiales sin guardar. Guarda o cierra el editor antes de tocar el tablero.')
@@ -6037,6 +6040,7 @@ async function reintegrarModuloFinalizado() {
 function limpiarEstadosModal() {
   cerrarPanelesFlotantes()
   setMostrarResumenMateriales(false)
+  setMostrarMaterialSolicitadoSerie(false)
   setMostrarEditorMateriales(false)
   setMostrarSolicitadoVsCobrado(false)
   setProtocoloSoloLecturaBusqueda(false)
@@ -6430,6 +6434,17 @@ async function abrirResumenMateriales() {
   cerrarVentanasEmergentes({ conservarModulo: true })
   await cargarMaterialesModulo(moduloSeleccionado.id)
   setMostrarResumenMateriales(true)
+}
+
+async function consultarMaterialSolicitadoModulo(moduloId) {
+  if (perfil?.rol !== 'electrico' || !session?.user?.id) throw new Error('No tienes permiso para consultar este material.')
+  const { data, error } = await supabase.rpc('consultar_material_solicitado_por_modulo', { p_modulo_id: String(moduloId) })
+  if (error) {
+    if (error.code === 'PGRST202') throw new Error('Falta habilitar la consulta de pedidos por módulo en Supabase.')
+    if (['42501', 'P0001'].includes(error.code)) throw new Error(error.message)
+    throw new Error('No se pudo cargar el material solicitado. Cierra e inténtalo nuevamente.')
+  }
+  return data || []
 }
 
 async function abrirEditorMateriales() {
@@ -8879,6 +8894,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
         proyectoEditado={proyectoEditado}
         notaEditada={notaEditada}
         setNotaEditada={setNotaEditada}
+        onGuardarNota={guardarCambios}
       >
         {protocolosHabilitadosPlanta && <FormularioElectrico
           secciones={seccionesFormularioElectrico}
@@ -8920,6 +8936,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       esSolicitudPruebaActiva={esSolicitudPruebaActiva}
       onGuardarCambios={guardarCambios}
       onSolicitarMaterial={abrirSolicitudMaterialDesdeModulo}
+      onVerMaterialSolicitado={() => setMostrarMaterialSolicitadoSerie(true)}
       onSolicitarPrueba={solicitarPruebaElectrica}
       onCancelarSolicitudPrueba={cancelarSolicitudPruebaElectrica}
       onAbrirResumenMateriales={abrirResumenMateriales}
@@ -8927,6 +8944,15 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       onCerrar={limpiarEstadosModal}
     />
   </ModalModulo>
+)}
+
+{mostrarMaterialSolicitadoSerie && moduloSeleccionado?.serie && perfil?.rol === 'electrico' && (
+  <MaterialSolicitadoSerieModal
+    key={moduloSeleccionado.id}
+    serie={moduloSeleccionado.serie}
+    onConsultar={() => consultarMaterialSolicitadoModulo(moduloSeleccionado.id)}
+    onCerrar={() => setMostrarMaterialSolicitadoSerie(false)}
+  />
 )}
 
 {mostrarResumenMateriales && moduloSeleccionado && protocolosHabilitadosPlanta && (

@@ -8,6 +8,7 @@ function BotonesModalModulo({
   esSolicitudPruebaActiva,
   onGuardarCambios,
   onSolicitarMaterial,
+  onVerMaterialSolicitado,
   onSolicitarPrueba,
   onCancelarSolicitudPrueba,
   onAbrirResumenMateriales,
@@ -26,17 +27,30 @@ function BotonesModalModulo({
         gap: '10px',
       }}
     >
-      <button
-        onClick={onGuardarCambios}
-        style={{
-          backgroundColor: '#2e7d32',
-          color: 'white',
-          padding: '10px',
-          flex: 1,
-        }}
-      >
-        {puedeEditarDatosModulo ? 'Guardar cambios' : 'Guardar nota'}
-      </button>
+      {perfilRol !== 'electrico' && (
+        <button
+          onClick={onGuardarCambios}
+          style={{
+            backgroundColor: '#2e7d32',
+            color: 'white',
+            padding: '10px',
+            flex: 1,
+          }}
+        >
+          {puedeEditarDatosModulo ? 'Guardar cambios' : 'Guardar nota'}
+        </button>
+      )}
+
+      {perfilRol === 'electrico' && (
+        <button
+          type="button"
+          onClick={onVerMaterialSolicitado}
+          disabled={!String(moduloSeleccionado?.serie || '').trim()}
+          style={{ backgroundColor: '#1565c0', color: 'white', padding: '10px', flex: 1 }}
+        >
+          Material solicitado
+        </button>
+      )}
 
       {perfilRol === 'electrico' && (
         <button
