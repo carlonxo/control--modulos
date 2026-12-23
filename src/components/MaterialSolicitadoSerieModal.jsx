@@ -53,7 +53,6 @@ export default function MaterialSolicitadoSerieModal({ serie, onConsultar, onCer
                   <strong>{etiquetaNumeroValeBodega(pedido.numero_vale) || 'Pedido'}{pedido.fecha ? ` · ${pedido.fecha.split('-').reverse().join('-')}` : ''}</strong>
                   <span>{estados[pedido.estado_bodega] || 'Estado no disponible'}</span>
                 </div>
-                {pedido.anterior_al_ingreso && <small style={{ display: 'block', marginTop: '4px', color: '#ffcc80' }}>Pedido antes del ingreso</small>}
                 {pedido.items.length > 0 ? (
                   <ul style={{ margin: '8px 0 0', paddingInlineStart: '18px' }}>
                     {pedido.items.map((item) => (
