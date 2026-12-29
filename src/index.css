@@ -30,6 +30,56 @@
   }
 }
 
+.aviso-carga-vista {
+  position: fixed;
+  inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
+  z-index: 4200;
+  width: min(420px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 15px;
+  border: 1px solid #4e849e;
+  border-radius: 10px;
+  background: #172833;
+  color: #f6fbff;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.aviso-carga-vista h2 {
+  margin: 0;
+  color: inherit;
+  font-size: 1.1rem;
+  line-height: 1.25;
+  letter-spacing: normal;
+}
+
+.aviso-carga-vista p {
+  margin: 8px 0 12px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.aviso-carga-vista-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aviso-carga-vista-acciones button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #69808c;
+  border-radius: 7px;
+  background: #334955;
+  color: #fff;
+  cursor: pointer;
+}
+
+.aviso-carga-vista-acciones .aviso-carga-vista-primario {
+  background: #1565c0;
+  border-color: #5897da;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --text: #9ca3af;

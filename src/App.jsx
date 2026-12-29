@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
+import { vistaDiferidaConAviso as lazy } from './components/vistaDiferidaConAviso'
 import { supabase } from './services/supabase'
 import Notificacion from './components/Notificacion'
 import Login from './components/Login'
