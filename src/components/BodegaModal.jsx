@@ -115,7 +115,7 @@ function BodegaModal({
   onActualizarHistorialCorreccionesInventario,
   onEliminarItemInventario,
   onCargarPaginaMermas,
-  onCerrarVistaMermas,
+  onVolverABodega,
   onDescargarInformeMermas,
   onRegistrarMermaInventario,
   onActualizarProximoNumeroMerma,
@@ -195,6 +195,7 @@ function BodegaModal({
   const actualizarPedidoBodegaRef = useRef(onActualizarPedidoBodega)
   const buscarMaterialesRef = useRef(onBuscarMateriales)
   const [recepcionSeleccionada, setRecepcionSeleccionada] = useState(null)
+  const vistaBodegaRef = useRef(null)
   const [despachoSeleccionado, setDespachoSeleccionado] = useState(null)
   const [facturaIngreso, setFacturaIngreso] = useState({
     fecha: fechaActualInput(),
@@ -256,6 +257,12 @@ function BodegaModal({
       onActualizarHistorialCorreccionesInventario?.()
     }
     if (seccion === 'mermas') setMostrarMermaInventario(false)
+    if (puedeAdministrar && ['recepcionar-material', 'material-recepcionado'].includes(seccion)) {
+      if (vistaBodegaRef.current) vistaBodegaRef.current.scrollTop = 0
+      setRecepcionSeleccionada(null)
+      setMostrarRecepcionarMaterial(false)
+      if (seccion === 'recepcionar-material') onActualizarProximoNumeroRecepcion?.()
+    }
 
     const abrirHistorial = seccion === 'historial-vales'
     if (Boolean(mostrarHistorialValesBodega) !== abrirHistorial) {
@@ -684,6 +691,7 @@ function BodegaModal({
     })
     setMaterialesRecepcion([{ ...filaMovimientoVacia }])
     setMostrarRecepcionarMaterial(false)
+    if (seccionInicial?.nombre === 'recepcionar-material') onVolverABodega?.()
   }
 
   async function guardarSalidaActual() {
@@ -716,6 +724,44 @@ function BodegaModal({
   }
 
   const mostrarVistaMermas = seccionInicial?.nombre === 'mermas' && puedeConsultarMermas
+  const vistaRecepcionAdmin = puedeAdministrar && ['recepcionar-material', 'material-recepcionado'].includes(seccionInicial?.nombre)
+    ? seccionInicial.nombre
+    : null
+
+  function formularioRecepcion(onCerrarFormulario) {
+    return (
+      <PanelRecepcionarMaterial
+        recepcion={recepcionMaterial}
+        materialesRecepcion={materialesRecepcion}
+        materialesInventario={materialesInventario}
+        onCambiarRecepcion={cambiarRecepcionMaterial}
+        onCambiarMaterial={cambiarMaterialRecepcion}
+        onAgregarMaterial={agregarMaterialRecepcion}
+        onQuitarMaterial={quitarMaterialRecepcion}
+        onGuardar={guardarRecepcionActual}
+        guardando={guardandoRecepcion}
+        proximoNumero={proximoNumeroRecepcion}
+        cargandoProximoNumero={cargandoProximoNumeroRecepcion}
+        onActualizarProximoNumero={onActualizarProximoNumeroRecepcion}
+        onCerrar={onCerrarFormulario}
+      />
+    )
+  }
+
+  function historialRecepciones() {
+    return (
+      <PanelRecepcionesBodega
+        recepciones={recepcionesBodega}
+        rango={rangoRecepcionesBodega}
+        fecha={fechaRecepcionesBodega}
+        onCambiarRango={onCambiarRangoRecepcionesBodega}
+        onCambiarFecha={onCambiarFechaRecepcionesBodega}
+        onActualizar={onActualizarRecepcionesBodega}
+        onSeleccionar={setRecepcionSeleccionada}
+      />
+    )
+  }
+
   return (
     <div
       className="bodega-modal-overlay bodega-modal-overlay-con-menu"
@@ -738,6 +784,7 @@ function BodegaModal({
     >
       <div
         className="bodega-modal"
+        ref={vistaBodegaRef}
         style={{
           width: '100%',
           height: '100%',
@@ -750,13 +797,32 @@ function BodegaModal({
           padding: '24px',
         }}
       >
+      {!mostrarVistaMermas && recepcionSeleccionada && createPortal(
+        <DetalleRecepcionBodega
+          recepcion={recepcionSeleccionada}
+          onCerrar={() => setRecepcionSeleccionada(null)}
+        />,
+        document.body
+      )}
       {mostrarVistaMermas ? (
         <PanelHistorialMermas
           nombreBodega={nombreBodegaActiva}
           onCargarPagina={onCargarPaginaMermas}
           onDescargarInforme={onDescargarInformeMermas}
-          onCerrar={onCerrarVistaMermas}
+          onCerrar={onVolverABodega}
         />
+      ) : vistaRecepcionAdmin ? (
+        <section aria-label="Recepciones de bodega">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <strong>{nombreBodegaActiva}</strong>
+            <button type="button" onClick={onVolverABodega} style={botonMiniGris}>Volver a bodega</button>
+          </div>
+          {vistaRecepcionAdmin === 'material-recepcionado' ? historialRecepciones()
+            : cargandoInventarios ? <p role="status">Cargando inventario de la bodega…</p>
+              : errorInventarios ? <p role="alert">{errorInventarios}</p>
+                : !inventarioSeleccionado ? <p>No hay inventario disponible para recepcionar material en esta bodega.</p>
+                  : formularioRecepcion(onVolverABodega)}
+        </section>
       ) : (
       <>
       {(puedeSeleccionarBodega || !modoSoloBodega) && (
@@ -919,14 +985,6 @@ function BodegaModal({
             onActualizarAlertasBodega?.()
           }}
           onCerrar={() => setAlertaBodegaSeleccionada(null)}
-        />,
-        document.body
-      )}
-
-      {recepcionSeleccionada && createPortal(
-        <DetalleRecepcionBodega
-          recepcion={recepcionSeleccionada}
-          onCerrar={() => setRecepcionSeleccionada(null)}
         />,
         document.body
       )}
@@ -1367,17 +1425,7 @@ function BodegaModal({
             />
           )}
 
-          {puedeOperarBodega && mostrarRecepcionesBodega && (
-            <PanelRecepcionesBodega
-              recepciones={recepcionesBodega}
-              rango={rangoRecepcionesBodega}
-              fecha={fechaRecepcionesBodega}
-              onCambiarRango={onCambiarRangoRecepcionesBodega}
-              onCambiarFecha={onCambiarFechaRecepcionesBodega}
-              onActualizar={onActualizarRecepcionesBodega}
-              onSeleccionar={setRecepcionSeleccionada}
-            />
-          )}
+          {puedeOperarBodega && mostrarRecepcionesBodega && historialRecepciones()}
 
           {puedeOperarBodega && mostrarDespachosBodega && (
             <PanelDespachosBodega
@@ -1391,23 +1439,7 @@ function BodegaModal({
             />
           )}
 
-          {mostrarRecepcionarMaterial && puedeExportarInventario && (
-            <PanelRecepcionarMaterial
-              recepcion={recepcionMaterial}
-              materialesRecepcion={materialesRecepcion}
-              materialesInventario={materialesInventario}
-              onCambiarRecepcion={cambiarRecepcionMaterial}
-              onCambiarMaterial={cambiarMaterialRecepcion}
-              onAgregarMaterial={agregarMaterialRecepcion}
-              onQuitarMaterial={quitarMaterialRecepcion}
-              onGuardar={guardarRecepcionActual}
-              guardando={guardandoRecepcion}
-              proximoNumero={proximoNumeroRecepcion}
-              cargandoProximoNumero={cargandoProximoNumeroRecepcion}
-              onActualizarProximoNumero={onActualizarProximoNumeroRecepcion}
-              onCerrar={() => setMostrarRecepcionarMaterial(false)}
-            />
-          )}
+          {mostrarRecepcionarMaterial && puedeExportarInventario && formularioRecepcion(() => setMostrarRecepcionarMaterial(false))}
 
           {mostrarCrearPedido && (puedeAdministrar || puedeCrearPedido) && (
             <PanelCrearPedido

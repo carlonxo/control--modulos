@@ -4014,7 +4014,8 @@ async function buscarMaterialesBodega(texto, soloConStock = false) {
 async function abrirBodega({ abrirSolicitudMaterial = false, datosSolicitud = null, seccion = null, alertaId = '' } = {}) {
   if (!puedeVerBodega) return
   if (seccion === 'mermas' && !puedeConsultarMermasBodega) return
-  const esSeccionAlternable = ['historial-vales', 'mermas', 'historial-correcciones', 'codigos-barra', 'mis-pedidos'].includes(seccion)
+  if (['recepcionar-material', 'material-recepcionado'].includes(seccion) && !puedeAdministrarBodega) return
+  const esSeccionAlternable = ['historial-vales', 'mermas', 'recepcionar-material', 'material-recepcionado', 'historial-correcciones', 'codigos-barra', 'mis-pedidos'].includes(seccion)
   const seccionSiguiente = esSeccionAlternable && seccionBodegaInicial?.nombre === seccion
     ? ''
     : seccion
@@ -4033,6 +4034,10 @@ async function abrirBodega({ abrirSolicitudMaterial = false, datosSolicitud = nu
   }
   setMostrarBodega(true)
   if (seccionSiguiente === 'mermas') return
+  if (seccionSiguiente === 'material-recepcionado') {
+    await cargarRecepcionesBodega()
+    return
+  }
   await cargarSolicitantesValesBodega()
   await cargarInventariosBodega()
   await cargarAlertasBodega()
@@ -7261,6 +7266,24 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       onClick: () => abrirBodega({ seccion: 'mermas' }),
     },
     {
+      id: 'bodega-recepcionar-material',
+      etiqueta: 'Recepcionar material',
+      icono: '↓',
+      nivel: 1,
+      visible: mostrarBodega && puedeAdministrarBodega,
+      activo: seccionBodegaInicial?.nombre === 'recepcionar-material',
+      onClick: () => abrirBodega({ seccion: 'recepcionar-material' }),
+    },
+    {
+      id: 'bodega-material-recepcionado',
+      etiqueta: 'Material recepcionado',
+      icono: '✓',
+      nivel: 1,
+      visible: mostrarBodega && puedeAdministrarBodega,
+      activo: seccionBodegaInicial?.nombre === 'material-recepcionado',
+      onClick: () => abrirBodega({ seccion: 'material-recepcionado' }),
+    },
+    {
       id: 'bodega-historial-correcciones',
       etiqueta: 'Historial correcciones',
       icono: '\u270E',
@@ -7358,8 +7381,10 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
   const vistaActual = opcionesActivas.find((item) => item.id === 'bodega')
     || opcionesActivas.find((item) => !esPanelTablero(item))
     || opcionesActivas.find(esPanelTablero)
+  const submenuBodegaActual = itemsMenuLateral.find((item) => item.visible && item.activo
+    && ['bodega-mermas', 'bodega-recepcionar-material', 'bodega-material-recepcionado'].includes(item.id))
   const tituloVistaActual = vistaActual?.id === 'bodega'
-    ? (seccionBodegaInicial?.nombre === 'mermas' && puedeConsultarMermasBodega ? 'Mermas' : nombreBodegaActiva)
+    ? (submenuBodegaActual?.etiqueta || nombreBodegaActiva)
     : vistaActual?.etiqueta || 'Control modular'
 
   const actividadGlobalVisible = Boolean(
@@ -9257,7 +9282,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     onActualizarHistorialCorreccionesInventario={cargarHistorialCorreccionesInventarioBodega}
     onEliminarItemInventario={eliminarItemInventarioBodega}
     onCargarPaginaMermas={cargarPaginaMermasBodega}
-    onCerrarVistaMermas={() => setSeccionBodegaInicial({ nombre: '', id: Date.now() })}
+    onVolverABodega={() => setSeccionBodegaInicial({ nombre: '', id: Date.now() })}
     onDescargarInformeMermas={puedeConsultarMermasBodega ? descargarInformeMermas : undefined}
     onRegistrarMermaInventario={registrarMermaInventarioBodega}
     onActualizarProximoNumeroMerma={cargarProximoNumeroMermaBodega}
