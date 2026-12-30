@@ -3517,7 +3517,7 @@ async function guardarRecepcionBodega(datosRecepcion, materialesRecepcion) {
 }
 
 async function guardarDespachoBodega(datosSalida, materialesSalida) {
-  if (!puedeOperarComoBodega) return false
+  if (!puedeAdministrarBodega && !puedeOperarComoBodega) return false
 
   const inventarioActual = inventariosBodega.find((item) => item.id === inventarioBodegaSeleccionadoId) || inventariosBodega[0]
   if (!inventarioActual?.id) {
@@ -4015,8 +4015,9 @@ async function buscarMaterialesBodega(texto, soloConStock = false) {
 async function abrirBodega({ abrirSolicitudMaterial = false, datosSolicitud = null, seccion = null, alertaId = '' } = {}) {
   if (!puedeVerBodega) return
   if (seccion === 'mermas' && !puedeConsultarMermasBodega) return
-  if (['recepcionar-material', 'material-recepcionado'].includes(seccion) && !puedeAdministrarBodega) return
-  const esSeccionAlternable = ['historial-vales', 'mermas', 'recepcionar-material', 'material-recepcionado', 'historial-correcciones', 'codigos-barra', 'mis-pedidos'].includes(seccion)
+  const seccionesMovimientosAdmin = ['recepcionar-material', 'material-recepcionado', 'despachar-material', 'material-despachado']
+  if (seccionesMovimientosAdmin.includes(seccion) && !puedeAdministrarBodega) return
+  const esSeccionAlternable = [...seccionesMovimientosAdmin, 'historial-vales', 'mermas', 'historial-correcciones', 'codigos-barra', 'mis-pedidos'].includes(seccion)
   const seccionSiguiente = esSeccionAlternable && seccionBodegaInicial?.nombre === seccion
     ? ''
     : seccion
@@ -4037,6 +4038,10 @@ async function abrirBodega({ abrirSolicitudMaterial = false, datosSolicitud = nu
   if (seccionSiguiente === 'mermas') return
   if (seccionSiguiente === 'material-recepcionado') {
     await cargarRecepcionesBodega()
+    return
+  }
+  if (seccionSiguiente === 'material-despachado') {
+    await cargarDespachosBodega()
     return
   }
   await cargarSolicitantesValesBodega()
@@ -7285,6 +7290,24 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       onClick: () => abrirBodega({ seccion: 'material-recepcionado' }),
     },
     {
+      id: 'bodega-despachar-material',
+      etiqueta: 'Despachar material',
+      icono: '↑',
+      nivel: 1,
+      visible: mostrarBodega && puedeAdministrarBodega,
+      activo: seccionBodegaInicial?.nombre === 'despachar-material',
+      onClick: () => abrirBodega({ seccion: 'despachar-material' }),
+    },
+    {
+      id: 'bodega-material-despachado',
+      etiqueta: 'Material despachado',
+      icono: '↗',
+      nivel: 1,
+      visible: mostrarBodega && puedeAdministrarBodega,
+      activo: seccionBodegaInicial?.nombre === 'material-despachado',
+      onClick: () => abrirBodega({ seccion: 'material-despachado' }),
+    },
+    {
       id: 'bodega-historial-correcciones',
       etiqueta: 'Historial correcciones',
       icono: '\u270E',
@@ -7383,7 +7406,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     || opcionesActivas.find((item) => !esPanelTablero(item))
     || opcionesActivas.find(esPanelTablero)
   const submenuBodegaActual = itemsMenuLateral.find((item) => item.visible && item.activo
-    && ['bodega-mermas', 'bodega-recepcionar-material', 'bodega-material-recepcionado'].includes(item.id))
+    && ['bodega-mermas', 'bodega-recepcionar-material', 'bodega-material-recepcionado', 'bodega-despachar-material', 'bodega-material-despachado'].includes(item.id))
   const tituloVistaActual = vistaActual?.id === 'bodega'
     ? (submenuBodegaActual?.etiqueta || nombreBodegaActiva)
     : vistaActual?.etiqueta || 'Control modular'

@@ -257,11 +257,14 @@ function BodegaModal({
       onActualizarHistorialCorreccionesInventario?.()
     }
     if (seccion === 'mermas') setMostrarMermaInventario(false)
-    if (puedeAdministrar && ['recepcionar-material', 'material-recepcionado'].includes(seccion)) {
+    if (puedeAdministrar && ['recepcionar-material', 'material-recepcionado', 'despachar-material', 'material-despachado'].includes(seccion)) {
       if (vistaBodegaRef.current) vistaBodegaRef.current.scrollTop = 0
       setRecepcionSeleccionada(null)
+      setDespachoSeleccionado(null)
       setMostrarRecepcionarMaterial(false)
+      setMostrarSalidaMaterial(false)
       if (seccion === 'recepcionar-material') onActualizarProximoNumeroRecepcion?.()
+      if (seccion === 'despachar-material') onActualizarProximoNumeroDespacho?.()
     }
 
     const abrirHistorial = seccion === 'historial-vales'
@@ -709,6 +712,7 @@ function BodegaModal({
     })
     setMaterialesSalida([{ ...filaMovimientoVacia }])
     setMostrarSalidaMaterial(false)
+    if (seccionInicial?.nombre === 'despachar-material') onVolverABodega?.()
   }
 
   async function guardarMermaActual() {
@@ -724,7 +728,7 @@ function BodegaModal({
   }
 
   const mostrarVistaMermas = seccionInicial?.nombre === 'mermas' && puedeConsultarMermas
-  const vistaRecepcionAdmin = puedeAdministrar && ['recepcionar-material', 'material-recepcionado'].includes(seccionInicial?.nombre)
+  const vistaMovimientoAdmin = puedeAdministrar && ['recepcionar-material', 'material-recepcionado', 'despachar-material', 'material-despachado'].includes(seccionInicial?.nombre)
     ? seccionInicial.nombre
     : null
 
@@ -758,6 +762,42 @@ function BodegaModal({
         onCambiarFecha={onCambiarFechaRecepcionesBodega}
         onActualizar={onActualizarRecepcionesBodega}
         onSeleccionar={setRecepcionSeleccionada}
+      />
+    )
+  }
+
+  function formularioDespacho(onCerrarFormulario) {
+    return (
+      <PanelSalidaMaterial
+        salidaMaterial={salidaMaterial}
+        materialesSalida={materialesSalida}
+        materialesInventario={materialesInventario}
+        bodegaActiva={bodegaActiva}
+        bodegasDisponibles={bodegasDisponibles}
+        onCambiarSalida={cambiarSalidaMaterial}
+        onCambiarMaterial={cambiarMaterialSalida}
+        onAgregarMaterial={agregarMaterialSalida}
+        onQuitarMaterial={quitarMaterialSalida}
+        onGuardar={guardarSalidaActual}
+        guardando={guardandoSalida}
+        proximoNumero={proximoNumeroDespacho}
+        cargandoProximoNumero={cargandoProximoNumeroDespacho}
+        onActualizarProximoNumero={onActualizarProximoNumeroDespacho}
+        onCerrar={onCerrarFormulario}
+      />
+    )
+  }
+
+  function historialDespachos() {
+    return (
+      <PanelDespachosBodega
+        despachos={despachosBodega}
+        rango={rangoDespachosBodega}
+        fecha={fechaDespachosBodega}
+        onCambiarRango={onCambiarRangoDespachosBodega}
+        onCambiarFecha={onCambiarFechaDespachosBodega}
+        onActualizar={onActualizarDespachosBodega}
+        onSeleccionar={setDespachoSeleccionado}
       />
     )
   }
@@ -797,10 +837,17 @@ function BodegaModal({
           padding: '24px',
         }}
       >
-      {!mostrarVistaMermas && recepcionSeleccionada && createPortal(
+      {!mostrarVistaMermas && (!vistaMovimientoAdmin || vistaMovimientoAdmin === 'material-recepcionado') && recepcionSeleccionada && createPortal(
         <DetalleRecepcionBodega
           recepcion={recepcionSeleccionada}
           onCerrar={() => setRecepcionSeleccionada(null)}
+        />,
+        document.body
+      )}
+      {!mostrarVistaMermas && (!vistaMovimientoAdmin || vistaMovimientoAdmin === 'material-despachado') && despachoSeleccionado && createPortal(
+        <DetalleDespachoBodega
+          despacho={despachoSeleccionado}
+          onCerrar={() => setDespachoSeleccionado(null)}
         />,
         document.body
       )}
@@ -811,17 +858,18 @@ function BodegaModal({
           onDescargarInforme={onDescargarInformeMermas}
           onCerrar={onVolverABodega}
         />
-      ) : vistaRecepcionAdmin ? (
-        <section aria-label="Recepciones de bodega">
+      ) : vistaMovimientoAdmin ? (
+        <section aria-label={vistaMovimientoAdmin.includes('despach') ? 'Despachos de bodega' : 'Recepciones de bodega'}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
             <strong>{nombreBodegaActiva}</strong>
             <button type="button" onClick={onVolverABodega} style={botonMiniGris}>Volver a bodega</button>
           </div>
-          {vistaRecepcionAdmin === 'material-recepcionado' ? historialRecepciones()
-            : cargandoInventarios ? <p role="status">Cargando inventario de la bodega…</p>
-              : errorInventarios ? <p role="alert">{errorInventarios}</p>
-                : !inventarioSeleccionado ? <p>No hay inventario disponible para recepcionar material en esta bodega.</p>
-                  : formularioRecepcion(onVolverABodega)}
+          {vistaMovimientoAdmin === 'material-recepcionado' ? historialRecepciones()
+            : vistaMovimientoAdmin === 'material-despachado' ? historialDespachos()
+              : cargandoInventarios ? <p role="status">Cargando inventario de la bodega…</p>
+                : errorInventarios ? <p role="alert">{errorInventarios}</p>
+                  : !inventarioSeleccionado ? <p>No hay inventario disponible para registrar movimientos en esta bodega.</p>
+                    : vistaMovimientoAdmin === 'despachar-material' ? formularioDespacho(onVolverABodega) : formularioRecepcion(onVolverABodega)}
         </section>
       ) : (
       <>
@@ -985,14 +1033,6 @@ function BodegaModal({
             onActualizarAlertasBodega?.()
           }}
           onCerrar={() => setAlertaBodegaSeleccionada(null)}
-        />,
-        document.body
-      )}
-
-      {despachoSeleccionado && createPortal(
-        <DetalleDespachoBodega
-          despacho={despachoSeleccionado}
-          onCerrar={() => setDespachoSeleccionado(null)}
         />,
         document.body
       )}
@@ -1427,17 +1467,7 @@ function BodegaModal({
 
           {puedeOperarBodega && mostrarRecepcionesBodega && historialRecepciones()}
 
-          {puedeOperarBodega && mostrarDespachosBodega && (
-            <PanelDespachosBodega
-              despachos={despachosBodega}
-              rango={rangoDespachosBodega}
-              fecha={fechaDespachosBodega}
-              onCambiarRango={onCambiarRangoDespachosBodega}
-              onCambiarFecha={onCambiarFechaDespachosBodega}
-              onActualizar={onActualizarDespachosBodega}
-              onSeleccionar={setDespachoSeleccionado}
-            />
-          )}
+          {puedeOperarBodega && mostrarDespachosBodega && historialDespachos()}
 
           {mostrarRecepcionarMaterial && puedeExportarInventario && formularioRecepcion(() => setMostrarRecepcionarMaterial(false))}
 
@@ -1488,25 +1518,7 @@ function BodegaModal({
             />
           )}
 
-          {mostrarSalidaMaterial && (puedeAdministrar || puedeOperarBodega) && (
-            <PanelSalidaMaterial
-              salidaMaterial={salidaMaterial}
-              materialesSalida={materialesSalida}
-              materialesInventario={materialesInventario}
-              bodegaActiva={bodegaActiva}
-              bodegasDisponibles={bodegasDisponibles}
-              onCambiarSalida={cambiarSalidaMaterial}
-              onCambiarMaterial={cambiarMaterialSalida}
-              onAgregarMaterial={agregarMaterialSalida}
-              onQuitarMaterial={quitarMaterialSalida}
-              onGuardar={guardarSalidaActual}
-              guardando={guardandoSalida}
-              proximoNumero={proximoNumeroDespacho}
-              cargandoProximoNumero={cargandoProximoNumeroDespacho}
-              onActualizarProximoNumero={onActualizarProximoNumeroDespacho}
-              onCerrar={() => setMostrarSalidaMaterial(false)}
-            />
-          )}
+          {mostrarSalidaMaterial && (puedeAdministrar || puedeOperarBodega) && formularioDespacho(() => setMostrarSalidaMaterial(false))}
 
           {mostrarCorreccionInventario && puedeAdministrar && itemCorreccionInventario && (
             <PanelCorreccionInventario
