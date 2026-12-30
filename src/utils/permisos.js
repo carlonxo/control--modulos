@@ -12,7 +12,7 @@ const permisosPorAccion = {
   verPreciosMateriales: ['operador', 'analista', 'admin', 'visor'],
   verPreciosCompraMateriales: ['analista', 'admin', 'visor'],
   editarPreciosMateriales: ['analista', 'admin'],
-  verProtocolosMensuales: ['analista', 'admin', 'visor'],
+  verProtocolosMensuales: ['analista', 'admin', 'visor', 'operador'],
   editarProtocolosMensuales: ['analista', 'admin'],
   verBalanceMateriales: ['analista', 'admin', 'operador', 'visor'],
   editarConfigBalanceMateriales: ['analista', 'admin'],

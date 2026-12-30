@@ -6706,7 +6706,7 @@ async function abrirProtocoloAnteriorGarantia({ serie, fechaReferencia }) {
   return true
 }
 
-async function abrirProtocoloDesdeBusqueda(item) {
+async function abrirProtocoloDesdeBusqueda(item, { soloLectura = false } = {}) {
   if (!item?.id || !puedeUsarProtocoloPlanta) return
 
   cerrarVentanasEmergentes({ conservarModulo: true, conservarListadoProtocolos: true })
@@ -6735,7 +6735,7 @@ async function abrirProtocoloDesdeBusqueda(item) {
       ...(moduloVisor.protocolo_entrega || {}),
     })
     setResponsableProtocolo(moduloVisor.protocolo_entrega?.responsable || moduloVisor.responsable || '')
-    setProtocoloSoloLecturaBusqueda(false)
+    setProtocoloSoloLecturaBusqueda(soloLectura)
     setProtocoloDesdeHistorial(false)
     setProtocoloManualMensual(true)
     setVersionProtocoloEntrega((version) => version + 1)
@@ -6764,7 +6764,7 @@ async function abrirProtocoloDesdeBusqueda(item) {
       ...(moduloVisor.protocolo_entrega || {}),
     })
     setResponsableProtocolo(moduloVisor.protocolo_entrega?.responsable || moduloVisor.responsable || '')
-    setProtocoloSoloLecturaBusqueda(false)
+    setProtocoloSoloLecturaBusqueda(soloLectura)
     setProtocoloDesdeHistorial(false)
     setProtocoloManualMensual(false)
     setVersionProtocoloEntrega((version) => version + 1)
@@ -6782,7 +6782,7 @@ async function abrirProtocoloDesdeBusqueda(item) {
     ...(moduloVisor.protocolo_entrega || {}),
   })
   setResponsableProtocolo(moduloVisor.protocolo_entrega?.responsable || moduloVisor.responsable || '')
-  setProtocoloSoloLecturaBusqueda(perfil?.rol !== 'admin')
+  setProtocoloSoloLecturaBusqueda(soloLectura || perfil?.rol !== 'admin')
   setProtocoloDesdeHistorial(true)
   setProtocoloManualMensual(false)
   setVersionProtocoloEntrega((version) => version + 1)
@@ -6790,7 +6790,7 @@ async function abrirProtocoloDesdeBusqueda(item) {
 }
 
 async function guardarProtocoloEntrega(protocolo, alConfirmarGuardado) {
-  if (!moduloSeleccionado?.id) return
+  if (!moduloSeleccionado?.id || protocoloSoloLecturaBusqueda) return
 
   if (protocoloManualMensual) {
     if (!puedeVerProtocolosMensualesPlanta || !puedeEditarProtocolosMensuales) return
@@ -9109,7 +9109,7 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
       separarIdsOt={separarIdsOt}
       unirIdsOt={unirIdsOt}
       onEliminar={eliminarProtocoloMensual}
-      onAbrirProtocolo={abrirProtocoloDesdeBusqueda}
+      onAbrirProtocolo={(registro) => abrirProtocoloDesdeBusqueda(registro, { soloLectura: !puedeEditarProtocolosMensuales })}
       onGuardarIdOt={guardarIdOtProtocoloMensual}
       onGuardarNotaAlerta={guardarNotaAlertaProtocoloMensual}
     />
@@ -9443,9 +9443,9 @@ async function moverModulo(moduloId, lineaDestino, posicionDestino) {
     datosIniciales={datosProtocoloEntrega}
     materiales={formulariosElectricos[moduloSeleccionado.id] || {}}
     onGuardar={guardarProtocoloEntrega}
-    soloLectura={protocoloManualMensual ? false : protocoloSoloLecturaBusqueda || (protocoloDesdeHistorial ? perfil?.rol !== 'admin' : !puedeEditarDatosProtocolo)}
-    materialesSoloLectura={protocoloManualMensual ? false : protocoloSoloLecturaBusqueda || (protocoloDesdeHistorial ? perfil?.rol !== 'admin' : !puedeEditarProtocolo)}
-    moduloEditable={protocoloManualMensual}
+    soloLectura={protocoloSoloLecturaBusqueda || (!protocoloManualMensual && (protocoloDesdeHistorial ? perfil?.rol !== 'admin' : !puedeEditarDatosProtocolo))}
+    materialesSoloLectura={protocoloSoloLecturaBusqueda || (!protocoloManualMensual && (protocoloDesdeHistorial ? perfil?.rol !== 'admin' : !puedeEditarProtocolo))}
+    moduloEditable={protocoloManualMensual && !protocoloSoloLecturaBusqueda}
     datosModuloEditables={perfil?.rol === 'admin' && !protocoloSoloLecturaBusqueda}
     onCerrar={() => {
       setMostrarProtocoloEntrega(false)
